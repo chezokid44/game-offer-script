@@ -1,7 +1,8 @@
 name: Pull request release
 
 # Each pull request gets one pre-release, tagged pr-<number>, holding a zip for
-# every version of the script. Pushing to the pull request replaces it.
+# every version of the script. Pushing to the pull request replaces it. Merging
+# publishes a full release instead: see release.yml.
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -21,14 +22,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0 # next-version.sh reads the tags
           persist-credentials: false
 
       - name: Build the zips
         env:
           PR: ${{ github.event.pull_request.number }}
         run: |
-          version=$(tr -d '[:space:]' < VERSION)
-          scripts/build-zips.sh "$version-pr$PR.$GITHUB_RUN_NUMBER" dist
+          version=$(scripts/next-version.sh)
+          # "dev" makes WordPress and Joomla rank this below the full release.
+          scripts/build-zips.sh "$version-dev.pr$PR.$GITHUB_RUN_NUMBER" dist
 
       - uses: actions/upload-artifact@v7
         with:
@@ -66,6 +69,13 @@ jobs:
             echo "Test build of $PR_URL at commit $SHA."
             echo
             if ((${#zips[@]})); then
+              echo "## Downloads"
+              echo
+              for zip in "${zips[@]}"; do
+                file=${zip#dist/}
+                echo "- [$file]($GITHUB_SERVER_URL/$GH_REPO/releases/download/$TAG/$file)"
+              done
+              echo
               echo "Install the zip for your version, not the \"Source code\" files."
             else
               echo "No version of the script has any code yet, so there are no zips to install."
