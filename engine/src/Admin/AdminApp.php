@@ -1,0 +1,472 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GameOffers\Engine\Admin;
+
+use GameOffers\Engine\Engine;
+use GameOffers\Engine\Format;
+use GameOffers\Engine\Offers;
+use GameOffers\Engine\Product;
+use GameOffers\Engine\Region;
+use GameOffers\Engine\Settings;
+use GameOffers\Engine\Store\Store;
+use GameOffers\Engine\StoreException;
+use GameOffers\Engine\UserError;
+
+/**
+ * The admin section, shared by every version.
+ *
+ * The caller must check that the user may manage offers before calling either
+ * method, and check the form token before calling submit().
+ */
+final class AdminApp
+{
+    /** Seconds a page load may spend checking prices. */
+    private const BUDGET = 15;
+
+    public function __construct(private readonly Engine $engine, private readonly AdminHost $host)
+    {
+    }
+
+    /** @param array<string, mixed> $post unslashed */
+    public function submit(array $post): AdminResponse
+    {
+        $id = (int) self::text($post, 'go_id');
+        $back = [];
+        try {
+            switch (self::text($post, 'go_action')) {
+                case 'search':
+                    $query = self::text($post, 'go_q');
+                    if ($query === '') {
+                        throw new UserError('Type a game name, or paste a Steam or GOG link.');
+                    }
+
+                    return new AdminResponse('', true, ['go_view' => 'add', 'go_q' => $query]);
+                case 'add':
+                    $back = ['go_view' => 'add', 'go_q' => self::text($post, 'go_q')];
+
+                    return $this->add($post);
+                case 'save':
+                    $back = ['go_view' => 'edit', 'go_id' => $id];
+
+                    return $this->save($id, $post);
+                case 'settings':
+                    $back = ['go_view' => 'settings'];
+
+                    return $this->saveSettings($post);
+                case 'check':
+                    $result = $this->engine->checker->checkGame($id);
+
+                    return new AdminResponse($result->summary(), !$result->busy && $result->errors === []);
+                case 'check_all':
+                    $result = $this->engine->checker->checkAll(self::BUDGET);
+
+                    return new AdminResponse($result->summary(), !$result->busy && $result->errors === []);
+                case 'pause':
+                    $this->engine->games->setActive($id, false);
+
+                    return new AdminResponse('Game paused. It is no longer checked or shown.');
+                case 'resume':
+                    $this->engine->games->setActive($id, true);
+
+                    return new AdminResponse('Game resumed.');
+                case 'delete':
+                    $this->engine->games->delete($id);
+
+                    return new AdminResponse('Game deleted.');
+                default:
+                    throw new UserError('That action is not known.');
+            }
+        } catch (UserError | StoreException $e) {
+            return new AdminResponse($e->getMessage(), false, $back);
+        }
+    }
+
+    /** @param array<string, mixed> $query unslashed */
+    public function page(array $query): string
+    {
+        $view = self::text($query, 'go_view');
+        $id = (int) self::text($query, 'go_id');
+        $body = match ($view) {
+            'add' => $this->addPage(self::text($query, 'go_q')),
+            'edit' => $this->editPage($id),
+            'delete' => $this->deletePage($id),
+            'settings' => $this->settingsPage(),
+            default => $this->gamesPage(),
+        };
+        $tabs = '';
+        foreach (['' => 'Games', 'settings' => 'Settings'] as $key => $label) {
+            $current = ($view === 'settings') === ($key === 'settings');
+            $tabs .= sprintf(
+                '<a href="%s"%s>%s</a>',
+                $this->url($key === '' ? [] : ['go_view' => $key]),
+                $current ? ' aria-current="page"' : '',
+                $label,
+            );
+        }
+
+        return "<div class=\"go-admin\"><nav class=\"go-tabs\" aria-label=\"Game offers\">$tabs</nav>$body</div>";
+    }
+
+    /** @param array<string, mixed> $post */
+    private function add(array $post): AdminResponse
+    {
+        $products = [];
+        foreach ($this->engine->stores as $key => $store) {
+            $storeId = self::text($post, "go_$key");
+            if ($storeId === '') {
+                continue;
+            }
+            // Look the game up again rather than trusting details sent by the browser.
+            $products[] = $store->find($storeId, $this->engine->settings->country())
+                ?? throw new UserError("That game could not be found at {$store->label()}.");
+        }
+        $id = $this->engine->games->add(self::text($post, 'go_title'), $products);
+        $game = $this->engine->games->find($id);
+        $result = $this->engine->checker->checkGame($id);
+
+        return new AdminResponse(
+            "\"{$game['title']}\" added. " . $result->summary(),
+            !$result->busy && $result->errors === [],
+        );
+    }
+
+    /** @param array<string, mixed> $post */
+    private function save(int $id, array $post): AdminResponse
+    {
+        $game = $this->engine->games->find($id) ?? throw new UserError('That game no longer exists.');
+        $title = self::text($post, 'go_title');
+        if ($title === '') {
+            throw new UserError('The title cannot be empty.');
+        }
+        $cover = self::text($post, 'go_cover');
+        if ($cover !== '' && (!str_starts_with($cover, 'https://') || strlen($cover) > 1000)) {
+            throw new UserError('The cover image must be a link starting with https://');
+        }
+        $products = [];
+        foreach ($this->engine->stores as $key => $store) {
+            $value = self::text($post, "go_$key");
+            if ($value === ($game['listings'][$key]['store_id'] ?? '')) {
+                continue;
+            }
+            $products[$key] = $value === '' ? null : ($store->find($value, $this->engine->settings->country())
+                ?? throw new UserError("That game could not be found at {$store->label()}."));
+        }
+        $this->engine->games->update($id, $title, $cover, $products);
+        if (array_filter($products) === []) {
+            return new AdminResponse('Game saved.');
+        }
+        $result = $this->engine->checker->checkGame($id);
+
+        return new AdminResponse('Game saved. ' . $result->summary(), !$result->busy && $result->errors === []);
+    }
+
+    /** @param array<string, mixed> $post */
+    private function saveSettings(array $post): AdminResponse
+    {
+        $country = self::text($post, 'go_country');
+        $interval = self::text($post, 'go_interval');
+        $minimum = self::text($post, 'go_minimum');
+        $sort = self::text($post, 'go_sort');
+        if (!Region::isValid($country) || !isset(Settings::INTERVALS[$interval], Settings::SORTS[$sort])) {
+            throw new UserError('Choose one of the options listed.');
+        }
+        if (!ctype_digit($minimum) || (int) $minimum < 1 || (int) $minimum > 100) {
+            throw new UserError('The minimum discount must be a whole number from 1 to 100.');
+        }
+        $settings = $this->engine->settings;
+        $moved = $country !== $settings->country();
+        $settings->set('country', $country);
+        $settings->set('interval_hours', $interval);
+        $settings->set('min_discount', (string) (int) $minimum);
+        $settings->set('sort', $sort);
+        if (!$moved) {
+            return new AdminResponse('Settings saved.', true, ['go_view' => 'settings']);
+        }
+        // Prices saved for the old country no longer count, so fetch new ones now.
+        $this->engine->games->expireAll();
+        $result = $this->engine->checker->checkAll(self::BUDGET);
+
+        return new AdminResponse('Settings saved. ' . $result->summary(), !$result->busy && $result->errors === []);
+    }
+
+    private function gamesPage(): string
+    {
+        $games = $this->engine->games->all();
+        $html = $this->scheduleWarning($games !== [])
+            . '<form method="post" action="' . $this->url() . '" class="go-search">' . $this->host->tokenField()
+            . '<label for="go-q">Add a game</label>'
+            . '<input type="text" id="go-q" name="go_q" maxlength="300" required placeholder="Game name, or a Steam or GOG link">'
+            . '<button class="button button-primary btn btn-primary" name="go_action" value="search">Search</button></form>';
+        if ($games === []) {
+            return $html . '<p>You are not tracking any games yet. Search for one above to start.</p>';
+        }
+
+        $rows = '';
+        foreach ($games as $game) {
+            $rows .= $this->gameRow($game);
+        }
+        $count = count($games);
+
+        return $html . '<div class="go-bar"><h2>' . $count . ($count === 1 ? ' game' : ' games') . '</h2>'
+            . '<form method="post" action="' . $this->url() . '">' . $this->host->tokenField()
+            . '<button class="button btn btn-secondary" name="go_action" value="check_all">Check all prices now</button></form></div>'
+            . '<table class="go-table"><thead><tr><th scope="col">Game</th><th scope="col">Prices</th><th scope="col">Actions</th></tr></thead>'
+            . "<tbody>$rows</tbody></table>";
+    }
+
+    /** @param array<string, mixed> $game */
+    private function gameRow(array $game): string
+    {
+        $cover = Format::link($game['cover_url']);
+        $listings = '';
+        foreach ($this->engine->stores as $key => $store) {
+            if (isset($game['listings'][$key])) {
+                $listings .= '<li>' . $this->listing($store, $game['listings'][$key]) . '</li>';
+            }
+        }
+        $title = Format::html($game['title']);
+        $toggle = $game['active'] ? ['pause', 'Pause'] : ['resume', 'Resume'];
+
+        return '<tr' . ($game['active'] ? '' : ' class="go-paused"') . '><td class="go-name">'
+            . ($cover === '' ? '' : "<img src=\"$cover\" alt=\"\" loading=\"lazy\" referrerpolicy=\"no-referrer\">")
+            . "<strong>$title</strong>" . ($game['active'] ? '' : ' <span class="go-tag">Paused</span>')
+            . "</td><td><ul class=\"go-listings\">$listings</ul></td><td>"
+            . '<form method="post" action="' . $this->url() . '" class="go-actions">' . $this->host->tokenField()
+            . '<input type="hidden" name="go_id" value="' . $game['id'] . '">'
+            . '<button class="button button-small btn btn-sm btn-secondary" name="go_action" value="check" aria-label="Check ' . $title . ' now">Check now</button>'
+            . "<button class=\"button button-small btn btn-sm btn-secondary\" name=\"go_action\" value=\"$toggle[0]\" aria-label=\"$toggle[1] $title\">$toggle[1]</button>"
+            . '<a href="' . $this->url(['go_view' => 'edit', 'go_id' => $game['id']]) . "\" aria-label=\"Edit $title\">Edit</a>"
+            . '<a class="go-delete" href="' . $this->url(['go_view' => 'delete', 'go_id' => $game['id']]) . "\" aria-label=\"Delete $title\">Delete</a>"
+            . '</form></td></tr>';
+    }
+
+    /** @param array<string, mixed> $listing */
+    private function listing(Store $store, array $listing): string
+    {
+        $html = '<a href="' . Format::link($listing['url']) . '" title="' . Format::html($listing['title']) . '">'
+            . Format::html($store->label()) . '</a> ';
+        if ($listing['checked_at'] === 0) {
+            $html .= 'Not checked yet';
+        } elseif ($listing['sale_price'] === null) {
+            $html .= 'No price: free, not released or no longer sold';
+        } else {
+            $html .= '<strong>' . Format::html(Format::price($listing['sale_price'], $listing['currency'])) . '</strong>';
+            if ($listing['sale_price'] < $listing['base_price']) {
+                $html .= ' <s>' . Format::html(Format::price($listing['base_price'], $listing['currency'])) . "</s> -{$listing['discount']}%";
+            }
+            if ($this->engine->offers->isOffer($listing)) {
+                $html .= ' <span class="go-tag go-on">On offer</span>';
+            }
+        }
+        if ($listing['checked_at'] > 0) {
+            $html .= '<small>Checked ' . Format::html(Format::time($listing['checked_at'], $this->host->timezone()))
+                . ($listing['checked_at'] <= time() - Offers::MAX_AGE ? ', too old to show as an offer' : '') . '</small>';
+        }
+        if ($listing['error'] !== '') {
+            $html .= '<small class="go-error">Last check failed: ' . Format::html($listing['error']) . '</small>';
+        }
+
+        return $html;
+    }
+
+    private function addPage(string $query): string
+    {
+        $country = $this->engine->settings->country();
+        $linked = null;
+        $error = '';
+        $term = $query;
+        foreach ($this->engine->stores as $store) {
+            if (!$store->ownsLink($query)) {
+                continue;
+            }
+            try {
+                $linked = $store->find($query, $country);
+                $error = $linked === null ? 'No game was found at that link.' : '';
+            } catch (StoreException $e) {
+                $error = $store->label() . ': ' . $e->getMessage();
+            }
+            $term = $linked === null ? '' : self::searchTerm($linked->title);
+        }
+
+        $html = '<h2>Add a game</h2>'
+            . '<form method="post" action="' . $this->url() . '" class="go-search">' . $this->host->tokenField()
+            . '<label for="go-q">Search</label><input type="text" id="go-q" name="go_q" maxlength="300" required value="' . Format::html($query) . '">'
+            . '<button class="button btn btn-secondary" name="go_action" value="search">Search again</button></form>';
+        if ($error !== '') {
+            return $html . '<p class="go-error" role="alert">' . Format::html($error) . '</p>';
+        }
+        if ($term === '') {
+            return $html;
+        }
+
+        $columns = '';
+        $found = false;
+        foreach ($this->engine->stores as $key => $store) {
+            $products = $linked?->store === $key ? [$linked] : [];
+            $problem = '';
+            if ($products === []) {
+                try {
+                    $products = $store->search($term, $country);
+                } catch (StoreException $e) {
+                    $problem = $e->getMessage();
+                }
+            }
+            $found = $found || $products !== [];
+            $columns .= $this->matches($store, $products, $linked->title ?? $term, $problem);
+        }
+
+        return $html . '<form method="post" action="' . $this->url() . '">' . $this->host->tokenField()
+            . '<input type="hidden" name="go_q" value="' . Format::html($query) . '">'
+            . '<p>Pick the right match at each store. Titles can differ, so check the edition.</p>'
+            . "<div class=\"go-matches\">$columns</div>"
+            . ($found ? '<p class="go-field"><label for="go-title">Title to show (optional)</label>'
+                . '<input type="text" id="go-title" name="go_title" maxlength="255" placeholder="Uses the store\'s title if left empty"></p>'
+                . '<p><button class="button button-primary btn btn-primary" name="go_action" value="add">Add game</button></p>' : '')
+            . '</form>';
+    }
+
+    /** @param list<Product> $products */
+    private function matches(Store $store, array $products, string $title, string $problem): string
+    {
+        $key = $store->key();
+        $label = Format::html($store->label());
+        $html = "<fieldset><legend>$label</legend>";
+        if ($problem !== '') {
+            $html .= '<p class="go-error" role="alert">' . Format::html($problem) . '</p>';
+        }
+        // Preselect only an exact title match; anything else is for the admin to decide.
+        $selected = '';
+        foreach ($products as $product) {
+            if (self::searchTerm($product->title) === self::searchTerm($title)) {
+                $selected = $product->id;
+                break;
+            }
+        }
+        foreach ($products as $product) {
+            $image = Format::link($product->image);
+            $html .= sprintf(
+                '<div class="go-match"><label><input type="radio" name="go_%s" value="%s"%s>%s<span>%s%s</span></label> <a href="%s" target="_blank" rel="noopener">View</a></div>',
+                $key,
+                Format::html($product->id),
+                $product->id === $selected ? ' checked' : '',
+                $image === '' ? '' : "<img src=\"$image\" alt=\"\" loading=\"lazy\" referrerpolicy=\"no-referrer\">",
+                Format::html($product->title),
+                $product->note === '' ? '' : ' <span class="go-tag">' . Format::html($product->note) . '</span>',
+                Format::link($product->url),
+            );
+        }
+        if ($products === [] && $problem === '') {
+            $html .= "<p>Nothing found at $label.</p>";
+        }
+
+        return $html . '<div class="go-match"><label><input type="radio" name="go_' . $key . '" value=""'
+            . ($selected === '' ? ' checked' : '') . "><span>Do not track at $label</span></label></div></fieldset>";
+    }
+
+    private function editPage(int $id): string
+    {
+        $game = $this->engine->games->find($id);
+        if ($game === null) {
+            return '<p>That game no longer exists.</p>';
+        }
+        $html = '<h2>Edit ' . Format::html($game['title']) . '</h2><form method="post" action="' . $this->url() . '">' . $this->host->tokenField()
+            . '<input type="hidden" name="go_id" value="' . $id . '">'
+            . self::field('Title', 'go_title', $game['title'], 'required maxlength="255"')
+            . self::field('Cover image link', 'go_cover', $game['cover_url'], 'maxlength="1000"');
+        foreach ($this->engine->stores as $key => $store) {
+            $html .= self::field(
+                $store->label() . ' ID or link',
+                "go_$key",
+                $game['listings'][$key]['store_id'] ?? '',
+                'maxlength="300"',
+                "Leave empty to stop tracking this game at {$store->label()}.",
+            );
+        }
+
+        return $html . '<p><button class="button button-primary btn btn-primary" name="go_action" value="save">Save game</button> '
+            . '<a href="' . $this->url() . '">Cancel</a></p></form>';
+    }
+
+    private function deletePage(int $id): string
+    {
+        $game = $this->engine->games->find($id);
+        if ($game === null) {
+            return '<p>That game no longer exists.</p>';
+        }
+
+        return '<h2>Delete ' . Format::html($game['title']) . '?</h2>'
+            . '<p>This also deletes its saved prices and cannot be undone. To hide it for now, pause it instead.</p>'
+            . '<form method="post" action="' . $this->url() . '">' . $this->host->tokenField()
+            . '<input type="hidden" name="go_id" value="' . $id . '">'
+            . '<button class="button btn btn-danger go-danger" name="go_action" value="delete">Delete game</button> '
+            . '<a href="' . $this->url() . '">Cancel</a></form>';
+    }
+
+    private function settingsPage(): string
+    {
+        $settings = $this->engine->settings;
+        $lastRun = (int) $settings->get('last_run');
+
+        return '<h2>Settings</h2><form method="post" action="' . $this->url() . '">' . $this->host->tokenField()
+            . self::select('Country and currency', 'go_country', Region::options(), $settings->country(), 'Changing this checks every price again.')
+            . self::select('Check prices', 'go_interval', Settings::INTERVALS, $settings->intervalHours())
+            . self::field('Minimum discount (%)', 'go_minimum', (string) $settings->minDiscount(), 'required inputmode="numeric" maxlength="3"', 'Smaller discounts are not shown as offers.')
+            . self::select('Sort offers by', 'go_sort', Settings::SORTS, $settings->sort())
+            . '<p><button class="button button-primary btn btn-primary" name="go_action" value="settings">Save settings</button></p></form>'
+            . '<h2>Automatic checks</h2><p>Last run: '
+            . ($lastRun === 0 ? 'never' : Format::html(Format::time($lastRun, $this->host->timezone()))) . '.</p>'
+            . $this->host->scheduleHelp();
+    }
+
+    private function scheduleWarning(bool $hasGames): string
+    {
+        if (!$hasGames || (int) $this->engine->settings->get('last_run') > time() - Offers::MAX_AGE) {
+            return '';
+        }
+
+        return '<p class="go-warning">Automatic price checks have not run in the last 24 hours, so offers will disappear once their prices are a day old. '
+            . '<a href="' . $this->url(['go_view' => 'settings']) . '">See how to turn them on</a>.</p>';
+    }
+
+    /** @param array<string, string|int> $params */
+    private function url(array $params = []): string
+    {
+        return Format::html($this->host->url($params));
+    }
+
+    private static function field(string $label, string $name, string $value, string $attributes, string $help = ''): string
+    {
+        return "<p class=\"go-field\"><label for=\"$name\">$label</label>"
+            . "<input type=\"text\" id=\"$name\" name=\"$name\" value=\"" . Format::html($value) . "\" $attributes>"
+            . ($help === '' ? '' : "<small>$help</small>") . '</p>';
+    }
+
+    /** @param array<array-key, string> $options */
+    private static function select(string $label, string $name, array $options, string|int $current, string $help = ''): string
+    {
+        $html = "<p class=\"go-field\"><label for=\"$name\">$label</label><select id=\"$name\" name=\"$name\">";
+        foreach ($options as $value => $text) {
+            $html .= "<option value=\"$value\"" . ((string) $value === (string) $current ? ' selected' : '') . '>' . Format::html($text) . '</option>';
+        }
+
+        return $html . '</select>' . ($help === '' ? '' : "<small>$help</small>") . '</p>';
+    }
+
+    /** @param array<string, mixed> $input */
+    private static function text(array $input, string $name): string
+    {
+        $value = $input[$name] ?? '';
+
+        return is_scalar($value) ? trim((string) $value) : '';
+    }
+
+    /** Lower case, without trademark signs, dashes and other punctuation that differ between stores. */
+    private static function searchTerm(string $title): string
+    {
+        $title = preg_replace(['/[™®©\'’]/u', '/[^\p{L}\p{N}]+/u'], ['', ' '], $title) ?? $title;
+
+        return mb_strtolower(trim($title));
+    }
+}

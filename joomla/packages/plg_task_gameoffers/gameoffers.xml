@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<extension type="plugin" group="task" method="upgrade">
+	<name>plg_task_gameoffers</name>
+	<version>@VERSION@</version>
+	<license>GPL-2.0-or-later</license>
+	<description>PLG_TASK_GAMEOFFERS_XML_DESCRIPTION</description>
+	<namespace path="src">GameOffers\Plugin\Task\Gameoffers</namespace>
+	<files>
+		<folder plugin="gameoffers">services</folder>
+		<folder>src</folder>
+	</files>
+	<languages>
+		<language tag="en-GB">language/en-GB/plg_task_gameoffers.ini</language>
+		<language tag="en-GB">language/en-GB/plg_task_gameoffers.sys.ini</language>
+	</languages>
+</extension>

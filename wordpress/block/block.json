@@ -1,0 +1,20 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "game-offers/offers",
+	"version": "@VERSION@",
+	"title": "Game Offers",
+	"category": "widgets",
+	"icon": "games",
+	"description": "Shows your tracked games that are on offer at Steam or GOG.",
+	"supports": { "html": false, "align": ["wide", "full"] },
+	"attributes": {
+		"store": { "type": "string", "default": "" },
+		"sort": { "type": "string", "default": "" },
+		"limit": { "type": "integer", "default": 0 },
+		"layout": { "type": "string", "default": "cards" },
+		"filters": { "type": "boolean", "default": true }
+	},
+	"editorScript": "game-offers-block",
+	"style": "game-offers"
+}

@@ -1,0 +1,278 @@
+<?php
+
+declare(strict_types=1);
+
+use GameOffers\Engine\Admin\AdminApp;
+use GameOffers\Engine\Admin\AdminHost;
+use GameOffers\Engine\Engine;
+use GameOffers\Engine\OffersView;
+use GameOffers\Engine\PdoDatabase;
+use GameOffers\Engine\Product;
+use GameOffers\Engine\Schema;
+use GameOffers\Engine\UserError;
+use PHPUnit\Framework\TestCase;
+
+/** Runs on SQLite, or on MySQL when GO_TEST_DSN, GO_TEST_USER and GO_TEST_PASSWORD are set. */
+final class EngineTest extends TestCase
+{
+    private PdoDatabase $db;
+    private FakeHttp $http;
+    private Engine $engine;
+
+    protected function setUp(): void
+    {
+        $dsn = getenv('GO_TEST_DSN') ?: 'sqlite::memory:';
+        $this->db = new PdoDatabase($dsn, getenv('GO_TEST_USER') ?: null, getenv('GO_TEST_PASSWORD') ?: null, 'test_');
+        Schema::uninstall($this->db);
+        Schema::install($this->db);
+        $this->http = new FakeHttp();
+        $this->engine = new Engine($this->db, $this->http, pauseMs: 0);
+    }
+
+    public function testOnlyDiscountedGamesAreOffersAndCheapestStoreComesFirst(): void
+    {
+        $this->http->steam = ['1' => [2000, 1500], '2' => [1000, 1000]];
+        $this->http->gog = ['5' => [2000, 1000]];
+        $this->add(['steam' => '1', 'gog' => '5'], 'Both');
+        $this->add(['steam' => '2'], 'Full price');
+        $this->add(['steam' => '3'], 'Free');
+        $this->engine->checker->checkAll(10);
+
+        $offers = $this->engine->offers->current();
+        self::assertSame(['Both'], array_column($offers, 'title'));
+        self::assertSame(['gog', 'steam'], array_column($offers[0]['offers'], 'store'));
+        self::assertSame(50, $offers[0]['offers'][0]['discount']);
+        self::assertCount(1, $this->engine->offers->current('steam')[0]['offers']);
+    }
+
+    public function testSorting(): void
+    {
+        $this->http->steam = ['1' => [6000, 3000], '2' => [1000, 900], '3' => [2000, 1600]];
+        $this->add(['steam' => '1'], 'b');
+        $this->add(['steam' => '2'], 'C');
+        $this->add(['steam' => '3'], 'a');
+        $this->engine->checker->checkAll(10);
+
+        $titles = fn (string $sort): array => array_column($this->engine->offers->current('', $sort), 'title');
+        self::assertSame(['b', 'a', 'C'], $titles('discount'));
+        self::assertSame(['C', 'a', 'b'], $titles('price'));
+        self::assertSame(['a', 'b', 'C'], $titles('name'));
+    }
+
+    public function testMinimumDiscountPausedAndStalePricesHideOffers(): void
+    {
+        $this->http->steam = ['1' => [1000, 800]];
+        $id = $this->add(['steam' => '1']);
+        $this->engine->checker->checkAll(10);
+        self::assertCount(1, $this->engine->offers->current());
+
+        $this->engine->settings->set('min_discount', '21');
+        self::assertSame([], $this->engine->offers->current());
+        $this->engine->settings->set('min_discount', '20');
+        self::assertCount(1, $this->engine->offers->current());
+
+        $this->engine->games->setActive($id, false);
+        self::assertSame([], $this->engine->offers->current());
+        $this->engine->games->setActive($id, true);
+
+        $this->age(86401);
+        self::assertSame([], $this->engine->offers->current());
+    }
+
+    public function testStoreFailureKeepsTheLastPriceAndLeavesTheOtherStoreAlone(): void
+    {
+        $this->http->steam = ['1' => [1000, 500]];
+        $this->http->gog = ['5' => [1000, 500]];
+        $id = $this->add(['steam' => '1', 'gog' => '5']);
+        $this->engine->checker->checkAll(10);
+        $this->age(7200);
+
+        $this->http->failing = 'store.steampowered.com';
+        $result = $this->engine->checker->checkAll(10);
+        self::assertSame([1, 1], [$result->checked, $result->failed]);
+        $listings = $this->engine->games->find($id)['listings'];
+        self::assertSame(500, $listings['steam']['sale_price']);
+        self::assertStringContainsString('429', $listings['steam']['error']);
+        self::assertGreaterThan($listings['steam']['checked_at'], $listings['gog']['checked_at']);
+
+        // Failed prices are tried again after 30 minutes, not after the full interval.
+        self::assertSame(0, $this->engine->checker->checkDue(10)->checked);
+        $this->age(1801);
+        $this->http->failing = '';
+        self::assertSame(1, $this->engine->checker->checkDue(10)->checked);
+        self::assertSame('', $this->engine->games->find($id)['listings']['steam']['error']);
+    }
+
+    public function testChecksAreBatchedAndAFailingStoreIsNotCalledAgain(): void
+    {
+        for ($i = 1; $i <= 45; $i++) {
+            $this->http->steam[(string) $i] = [1000, 900];
+            $this->add(['steam' => (string) $i]);
+        }
+        self::assertSame(45, $this->engine->checker->checkDue(10)->checked);
+        self::assertCount(3, $this->http->requests);
+
+        $this->http->requests = [];
+        $this->http->failing = 'store.steampowered.com';
+        $result = $this->engine->checker->checkAll(10);
+        self::assertSame([20, 25], [$result->failed, $result->remaining]);
+        self::assertCount(1, $this->http->requests);
+    }
+
+    public function testRunsOutOfTimeAndResumes(): void
+    {
+        $this->http->steam = ['1' => [1000, 900]];
+        $this->add(['steam' => '1']);
+        self::assertSame(1, $this->engine->checker->checkDue(0)->remaining);
+        self::assertSame(1, $this->engine->checker->checkDue(10)->checked);
+    }
+
+    public function testTwoChecksCannotOverlap(): void
+    {
+        $token = $this->engine->settings->lock(60);
+        self::assertNotNull($token);
+        self::assertTrue($this->engine->checker->checkDue(10)->busy);
+        $this->engine->settings->unlock('someone else');
+        self::assertTrue($this->engine->checker->checkDue(10)->busy);
+        $this->engine->settings->unlock($token);
+        self::assertFalse($this->engine->checker->checkDue(10)->busy);
+        // A crashed check gives way once its lock runs out.
+        self::assertNotNull($this->engine->settings->lock(-1));
+        self::assertNotNull($this->engine->settings->lock(60));
+    }
+
+    public function testPriceHistoryGrowsOnlyWhenThePriceChanges(): void
+    {
+        $this->http->steam = ['1' => [1000, 1000]];
+        $id = $this->add(['steam' => '1']);
+        $count = fn (): int => (int) $this->db->select('SELECT COUNT(*) AS n FROM test_go_prices')[0]['n'];
+        $this->engine->checker->checkGame($id);
+        $this->engine->checker->checkGame($id);
+        self::assertSame(1, $count());
+        $this->http->steam = ['1' => [1000, 700]];
+        $this->engine->checker->checkGame($id);
+        self::assertSame(2, $count());
+        $this->engine->games->delete($id);
+        self::assertSame(0, $count());
+    }
+
+    public function testChangingCountryHidesOldPricesAndFetchesNewOnes(): void
+    {
+        $this->http->steam = ['1' => [1000, 500]];
+        $this->add(['steam' => '1']);
+        $this->engine->checker->checkAll(10);
+        $this->engine->settings->set('country', 'DE');
+        self::assertSame([], $this->engine->offers->current());
+
+        $this->engine->settings->set('country', 'GB');
+        $response = $this->admin()->submit([
+            'go_action' => 'settings', 'go_country' => 'DE', 'go_interval' => '6', 'go_minimum' => '1', 'go_sort' => 'name',
+        ]);
+        self::assertTrue($response->ok);
+        self::assertSame('EUR', $this->engine->offers->current()[0]['offers'][0]['currency']);
+    }
+
+    public function testStoreLinks(): void
+    {
+        $this->http->steam = ['20920' => [1, 1]];
+        $this->http->catalog = ['the_witcher_2' => '77'];
+        $steam = $this->engine->stores['steam'];
+        $gog = $this->engine->stores['gog'];
+
+        self::assertSame('20920', $steam->find('https://store.steampowered.com/app/20920/The_Witcher_2/?l=en', 'GB')?->id);
+        self::assertNull($steam->find('https://store.steampowered.com/sub/123/', 'GB'));
+        self::assertNull($steam->find('404', 'GB'));
+        self::assertSame('77', $gog->find('https://www.gog.com/en/game/the_witcher_2?pp=1', 'GB')?->id);
+        self::assertSame('77', $gog->find('gog.com/game/the_witcher_2', 'GB')?->id);
+        self::assertNull($gog->find('https://www.gog.com/en/game/not_there', 'GB'));
+        self::assertFalse($gog->ownsLink('https://evil.example/?gog.com/'));
+        self::assertSame(['10'], array_column($steam->search('game', 'GB'), 'id'));
+    }
+
+    public function testAGameCannotBeTrackedTwice(): void
+    {
+        $this->http->steam = ['1' => [1, 1]];
+        $this->add(['steam' => '1']);
+        $this->expectException(UserError::class);
+        $this->add(['steam' => '1']);
+    }
+
+    public function testAdminAddsEditsAndDeletes(): void
+    {
+        $this->http->steam = ['1' => [1000, 500], '2' => [1000, 400]];
+        $this->http->gog = ['5' => [1000, 600]];
+        $admin = $this->admin();
+        self::assertTrue($admin->submit(['go_action' => 'add', 'go_steam' => '1', 'go_gog' => '5'])->ok);
+        $id = (int) array_key_first($this->engine->games->all());
+        self::assertStringContainsString('Steam 1', $admin->page([]));
+
+        $save = ['go_action' => 'save', 'go_id' => (string) $id, 'go_title' => 'New', 'go_cover' => '', 'go_steam' => '2', 'go_gog' => ''];
+        self::assertTrue($admin->submit($save)->ok);
+        $game = $this->engine->games->find($id);
+        self::assertSame(['steam'], array_keys($game['listings']));
+        self::assertSame(400, $game['listings']['steam']['sale_price']);
+
+        self::assertFalse($admin->submit(['go_steam' => ''] + $save)->ok, 'a game needs a store');
+        self::assertFalse($admin->submit(['go_cover' => 'javascript:alert(1)'] + $save)->ok);
+        self::assertFalse($admin->submit(['go_action' => 'add', 'go_steam' => ['x']])->ok);
+        self::assertTrue($admin->submit(['go_action' => 'delete', 'go_id' => (string) $id])->ok);
+        self::assertSame([], $this->engine->games->all());
+    }
+
+    public function testPagesEscapeStoreAndVisitorText(): void
+    {
+        $this->http->steam = ['1' => [1000, 500]];
+        $this->engine->games->add('<script>x</script>', [
+            new Product('steam', '1', '"><img src=x>', 'https://store.steampowered.com/app/1/', 'javascript:alert(1)'),
+        ]);
+        $this->engine->checker->checkAll(10);
+        $public = (new OffersView($this->engine, new DateTimeZone('UTC')))->render([], ['x' => '"><script>', 'go_sort' => ['a']]);
+        $html = $public . $this->admin()->page([]) . $this->admin()->page(['go_view' => 'add', 'go_q' => '"><script>']);
+
+        self::assertStringNotContainsString('<script', $html);
+        self::assertStringNotContainsString('<img src=x', $html);
+        self::assertStringNotContainsString('javascript:', $html);
+        self::assertStringContainsString('&lt;script&gt;x', $public);
+    }
+
+    /** @param array<string, string> $ids by store */
+    private function add(array $ids, string $title = ''): int
+    {
+        $products = [];
+        foreach ($ids as $store => $id) {
+            $products[] = new Product($store, $id, "$store $id", "https://example.com/$id");
+        }
+
+        return $this->engine->games->add($title, $products);
+    }
+
+    private function age(int $seconds): void
+    {
+        $this->db->execute('UPDATE test_go_listings SET checked_at = checked_at - ?, attempted_at = attempted_at - ?', [$seconds, $seconds]);
+    }
+
+    private function admin(): AdminApp
+    {
+        return new AdminApp($this->engine, new class () implements AdminHost {
+            public function url(array $params = []): string
+            {
+                return '/admin?' . http_build_query($params);
+            }
+
+            public function tokenField(): string
+            {
+                return '';
+            }
+
+            public function timezone(): DateTimeZone
+            {
+                return new DateTimeZone('UTC');
+            }
+
+            public function scheduleHelp(): string
+            {
+                return '';
+            }
+        });
+    }
+}

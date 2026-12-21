@@ -1,0 +1,29 @@
+.go-offers { --go-line: color-mix(in srgb, currentColor 18%, transparent); --go-soft: color-mix(in srgb, currentColor 6%, transparent); container-type: inline-size; }
+.go-offers ul { list-style: none; margin: 0; padding: 0; }
+.go-filters { display: flex; flex-wrap: wrap; gap: .75rem 2rem; margin: 0 0 1.25rem; font-size: .9rem; }
+.go-choices { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.go-choices span { margin-right: .25rem; }
+.go-choices a { padding: .3rem .7rem; border: 1px solid var(--go-line); border-radius: 4px; color: inherit; text-decoration: none; }
+.go-choices a:hover { background: var(--go-soft); }
+.go-choices a[aria-current] { border-color: currentColor; font-weight: 600; }
+.go-offers .go-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 1.25rem; }
+.go-game { display: flex; flex-direction: column; margin: 0; border: 1px solid var(--go-line); border-radius: 6px; overflow: hidden; }
+.go-cover { aspect-ratio: 460 / 215; background: var(--go-soft); }
+.go-cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.go-body { display: flex; flex: 1; flex-direction: column; justify-content: space-between; gap: .75rem; padding: .9rem; min-width: 0; }
+.go-offers .go-title { margin: 0; font-size: 1.05rem; line-height: 1.3; overflow-wrap: anywhere; }
+.go-prices li { margin: 0; }
+.go-prices li + li { margin-top: .4rem; }
+.go-offer { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .5rem; padding: .45rem .6rem; border-radius: 4px; background: var(--go-soft); color: inherit; text-decoration: none; }
+.go-offer:hover { outline: 1px solid currentColor; }
+.go-store { flex: 1; font-size: .9rem; }
+.go-cheapest { display: inline-block; font-size: .75rem; font-weight: 600; color: #14713d; background: #dff3e6; border-radius: 3px; padding: 0 .35rem; }
+.go-discount { padding: .1rem .4rem; border-radius: 3px; background: #14713d; color: #fff; font-size: .85rem; font-weight: 700; }
+.go-amounts { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.go-amounts s { font-size: .85rem; opacity: .75; }
+.go-list .go-game { flex-direction: row; align-items: center; border-width: 0 0 1px; border-radius: 0; }
+.go-list .go-cover { flex: 0 0 min(30%, 160px); border-radius: 4px; overflow: hidden; }
+.go-list .go-prices { flex: 0 1 320px; }
+@container (min-width: 620px) { .go-list .go-body { flex-direction: row; align-items: center; } }
+.go-checked { margin: 1rem 0 0; font-size: .85rem; opacity: .8; }
+.go-empty { padding: 2rem 1rem; border: 1px solid var(--go-line); border-radius: 6px; text-align: center; }

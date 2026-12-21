@@ -1,0 +1,35 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GameOffers\Engine;
+
+final class CurlHttpClient implements HttpClient
+{
+    public function get(string $url): string
+    {
+        $curl = curl_init($url);
+        curl_setopt_array($curl, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_MAXREDIRS => 3,
+            CURLOPT_PROTOCOLS_STR => 'https',
+            CURLOPT_REDIR_PROTOCOLS_STR => 'https',
+            CURLOPT_CONNECTTIMEOUT => 8,
+            CURLOPT_TIMEOUT => 15,
+            // Steam sends gzip even when it was not asked for; '' accepts and decodes it.
+            CURLOPT_ENCODING => '',
+            CURLOPT_USERAGENT => 'GameOffersScript/1.0',
+        ]);
+        $body = curl_exec($curl);
+        if (!is_string($body)) {
+            throw new StoreException('Could not connect: ' . curl_error($curl));
+        }
+        $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+        if ($status !== 200) {
+            throw StoreException::forStatus($status);
+        }
+
+        return $body;
+    }
+}

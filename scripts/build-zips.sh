@@ -34,6 +34,11 @@ add_engine() {
   fi
 }
 
+# Put the version into the files that WordPress and Joomla read it from.
+set_version() {
+  find "$1" -type f \( -name '*.xml' -o -name '*.php' -o -name '*.json' \) -exec sed -i "s/@VERSION@/$label/g" {} +
+}
+
 # make_zip <zip-file> <directory> <entry>: zip <entry> from inside <directory>.
 make_zip() {
   (cd "$2" && zip -qrX "$1" "$3" -x '*.DS_Store' '*/.gitkeep' '.gitkeep')
@@ -45,6 +50,11 @@ for name in standalone wordpress; do
   mkdir -p "$work/$name"
   cp -R "$root/$name" "$work/$name/game-offers"
   add_engine "$work/$name/game-offers"
+  set_version "$work/$name"
+  # Never ship a database or settings from a copy that has been run here.
+  if [[ -d $work/$name/game-offers/data ]]; then
+    find "$work/$name/game-offers/data" -type f ! -name '.*' -delete
+  fi
   make_zip "$out/game-offers-$name-$label.zip" "$work/$name" game-offers
 done
 
@@ -56,6 +66,7 @@ if has_files "$root/joomla"; then
     exit 1
   fi
   cp -R "$root/joomla" "$work/joomla"
+  set_version "$work/joomla"
   for extension in "$work"/joomla/packages/*/; do
     [[ -d $extension ]] || continue
     extension=${extension%/}

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<extension type="package" method="upgrade">
+	<name>Game Offers</name>
+	<packagename>gameoffers</packagename>
+	<version>@VERSION@</version>
+	<license>GPL-2.0-or-later</license>
+	<description>Tracks games on Steam and GOG and shows the ones on offer. Add games under Components, Game Offers, then publish the Game Offers module.</description>
+	<scriptfile>script.php</scriptfile>
+	<blockChildUninstall>true</blockChildUninstall>
+	<files folder="packages">
+		<file type="component" id="com_gameoffers">com_gameoffers.zip</file>
+		<file type="module" id="mod_gameoffers" client="site">mod_gameoffers.zip</file>
+		<file type="plugin" id="gameoffers" group="task">plg_task_gameoffers.zip</file>
+	</files>
+</extension>

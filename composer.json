@@ -1,0 +1,9 @@
+{
+    "name": "chezokid44/game-offer-script",
+    "description": "Development tools only. The released zips need no Composer packages.",
+    "license": "GPL-2.0-or-later",
+    "require": { "php": ">=8.3" },
+    "require-dev": { "phpunit/phpunit": "^12.0" },
+    "config": { "platform": { "php": "8.3.0" } },
+    "scripts": { "test": "phpunit" }
+}

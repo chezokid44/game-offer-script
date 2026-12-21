@@ -1,0 +1,223 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GameOffers\Engine;
+
+/** Games and their store listings, as plain rows. Each game row has "listings" keyed by store. */
+final class GameRepository
+{
+    private readonly string $games;
+    private readonly string $listings;
+    private readonly string $prices;
+
+    public function __construct(private readonly Database $db)
+    {
+        $this->games = $db->prefix() . 'go_games';
+        $this->listings = $db->prefix() . 'go_listings';
+        $this->prices = $db->prefix() . 'go_prices';
+    }
+
+    /** @return array<int, array<string, mixed>> keyed by game ID, in title order */
+    public function all(): array
+    {
+        return $this->withListings(
+            $this->db->select("SELECT * FROM {$this->games} ORDER BY LOWER(title), id"),
+            $this->db->select("SELECT * FROM {$this->listings} ORDER BY id"),
+        );
+    }
+
+    /** @return array<string, mixed>|null */
+    public function find(int $id): ?array
+    {
+        return $this->withListings(
+            $this->db->select("SELECT * FROM {$this->games} WHERE id = ?", [$id]),
+            $this->db->select("SELECT * FROM {$this->listings} WHERE game_id = ?", [$id]),
+        )[$id] ?? null;
+    }
+
+    /** @param list<Product> $products at most one per store */
+    public function add(string $title, array $products): int
+    {
+        if ($products === []) {
+            throw new UserError('Choose a match on at least one store.');
+        }
+        foreach ($products as $product) {
+            $this->assertFree($product, 0);
+        }
+        $cover = '';
+        foreach ($products as $product) {
+            $cover = $cover ?: $product->image;
+        }
+        $this->db->execute(
+            "INSERT INTO {$this->games} (title, cover_url, active, created_at) VALUES (?, ?, 1, ?)",
+            [self::clip($title ?: $products[0]->title), $cover, time()],
+        );
+        $id = $this->db->lastInsertId();
+        foreach ($products as $product) {
+            $this->insertListing($id, $product);
+        }
+
+        return $id;
+    }
+
+    /** @param array<string, ?Product> $products by store; null removes the listing, a missing store is left alone */
+    public function update(int $id, string $title, string $cover, array $products): void
+    {
+        $game = $this->find($id) ?? throw new UserError('That game no longer exists.');
+        $remaining = array_filter(array_merge($game['listings'], $products));
+        if ($remaining === []) {
+            throw new UserError('A game needs a match on at least one store. Delete the game instead?');
+        }
+        foreach (array_filter($products) as $product) {
+            $this->assertFree($product, $id);
+        }
+        $this->db->execute("UPDATE {$this->games} SET title = ?, cover_url = ? WHERE id = ?", [self::clip($title), $cover, $id]);
+        foreach ($products as $store => $product) {
+            $current = $game['listings'][$store] ?? null;
+            if ($current !== null && $current['store_id'] === $product?->id) {
+                continue;
+            }
+            if ($current !== null) {
+                $this->db->execute("DELETE FROM {$this->prices} WHERE listing_id = ?", [$current['id']]);
+                $this->db->execute("DELETE FROM {$this->listings} WHERE id = ?", [$current['id']]);
+            }
+            if ($product !== null) {
+                $this->insertListing($id, $product);
+            }
+        }
+    }
+
+    public function setActive(int $id, bool $active): void
+    {
+        $this->db->execute("UPDATE {$this->games} SET active = ? WHERE id = ?", [(int) $active, $id]);
+    }
+
+    public function delete(int $id): void
+    {
+        $this->db->execute("DELETE FROM {$this->prices} WHERE listing_id IN (SELECT id FROM {$this->listings} WHERE game_id = ?)", [$id]);
+        $this->db->execute("DELETE FROM {$this->listings} WHERE game_id = ?", [$id]);
+        $this->db->execute("DELETE FROM {$this->games} WHERE id = ?", [$id]);
+    }
+
+    /** Make every price due for a check. */
+    public function expireAll(): void
+    {
+        $this->db->execute("UPDATE {$this->listings} SET attempted_at = 0");
+    }
+
+    /**
+     * Listings of active games last tried at or before $before, or that failed
+     * and were last tried at or before $retryBefore. Oldest first.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function due(int $before, int $retryBefore): array
+    {
+        return $this->castListings($this->db->select(
+            "SELECT l.* FROM {$this->listings} l INNER JOIN {$this->games} g ON g.id = l.game_id
+             WHERE g.active = 1 AND (l.attempted_at <= ? OR (l.error <> '' AND l.attempted_at <= ?))
+             ORDER BY l.attempted_at, l.id",
+            [$before, $retryBefore],
+        ));
+    }
+
+    /** @param array<string, mixed> $listing */
+    public function savePrice(array $listing, ?PriceQuote $quote, string $country, int $now): void
+    {
+        $changed = $quote !== null && (
+            $listing['base_price'] !== $quote->base
+            || $listing['sale_price'] !== $quote->sale
+            || $listing['currency'] !== $quote->currency
+        );
+        $this->db->execute(
+            "UPDATE {$this->listings} SET base_price = ?, sale_price = ?, discount = ?, currency = ?, country = ?,
+             attempted_at = ?, checked_at = ?, error = '' WHERE id = ?",
+            [$quote?->base, $quote?->sale, $quote->discount ?? 0, $quote->currency ?? '', $country, $now, $now, $listing['id']],
+        );
+        if ($changed) {
+            $this->db->execute(
+                "INSERT INTO {$this->prices} (listing_id, base_price, sale_price, discount, currency, country, checked_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [$listing['id'], $quote->base, $quote->sale, $quote->discount, $quote->currency, $country, $now],
+            );
+        }
+    }
+
+    /** Keep the last price and record why it could not be refreshed. */
+    public function saveError(int $listingId, string $error, int $now): void
+    {
+        $this->db->execute(
+            "UPDATE {$this->listings} SET attempted_at = ?, error = ? WHERE id = ?",
+            [$now, self::clip($error), $listingId],
+        );
+    }
+
+    private function assertFree(Product $product, int $gameId): void
+    {
+        $rows = $this->db->select(
+            "SELECT g.title FROM {$this->listings} l INNER JOIN {$this->games} g ON g.id = l.game_id
+             WHERE l.store = ? AND l.store_id = ? AND l.game_id <> ?",
+            [$product->store, $product->id, $gameId],
+        );
+        if ($rows !== []) {
+            throw new UserError(sprintf('"%s" is already in your list, under "%s".', $product->title, $rows[0]['title']));
+        }
+    }
+
+    private function insertListing(int $gameId, Product $product): void
+    {
+        $this->db->execute(
+            "INSERT INTO {$this->listings} (game_id, store, store_id, title, url) VALUES (?, ?, ?, ?, ?)",
+            [$gameId, $product->store, $product->id, self::clip($product->title), $product->url],
+        );
+    }
+
+    /**
+     * @param list<array<string, mixed>> $games
+     * @param list<array<string, mixed>> $listings
+     * @return array<int, array<string, mixed>>
+     */
+    private function withListings(array $games, array $listings): array
+    {
+        $result = [];
+        foreach ($games as $game) {
+            $game['id'] = (int) $game['id'];
+            $game['active'] = (bool) $game['active'];
+            $game['listings'] = [];
+            $result[$game['id']] = $game;
+        }
+        foreach ($this->castListings($listings) as $listing) {
+            if (isset($result[$listing['game_id']])) {
+                $result[$listing['game_id']]['listings'][$listing['store']] = $listing;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * WordPress and Joomla return every column as a string.
+     *
+     * @param list<array<string, mixed>> $listings
+     * @return list<array<string, mixed>>
+     */
+    private function castListings(array $listings): array
+    {
+        foreach ($listings as &$listing) {
+            foreach (['id', 'game_id', 'discount', 'attempted_at', 'checked_at'] as $column) {
+                $listing[$column] = (int) $listing[$column];
+            }
+            foreach (['base_price', 'sale_price'] as $column) {
+                $listing[$column] = $listing[$column] === null ? null : (int) $listing[$column];
+            }
+        }
+
+        return $listings;
+    }
+
+    private static function clip(string $text): string
+    {
+        return mb_substr(trim($text), 0, 255);
+    }
+}
