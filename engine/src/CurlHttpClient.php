@@ -13,14 +13,18 @@ final class CurlHttpClient implements HttpClient
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_FOLLOWLOCATION => true,
             CURLOPT_MAXREDIRS => 3,
-            CURLOPT_PROTOCOLS_STR => 'https',
-            CURLOPT_REDIR_PROTOCOLS_STR => 'https',
             CURLOPT_CONNECTTIMEOUT => 8,
             CURLOPT_TIMEOUT => 15,
             // Steam sends gzip even when it was not asked for; '' accepts and decodes it.
             CURLOPT_ENCODING => '',
             CURLOPT_USERAGENT => 'GameOffersScript/1.0',
         ]);
+        // Only https, including after a redirect. Hosts with libcurl older than 7.85 lack the newer options.
+        if (defined('CURLOPT_PROTOCOLS_STR')) {
+            curl_setopt_array($curl, [CURLOPT_PROTOCOLS_STR => 'https', CURLOPT_REDIR_PROTOCOLS_STR => 'https']);
+        } else {
+            curl_setopt_array($curl, [CURLOPT_PROTOCOLS => CURLPROTO_HTTPS, CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS]);
+        }
         $body = curl_exec($curl);
         if (!is_string($body)) {
             throw new StoreException('Could not connect: ' . curl_error($curl));
