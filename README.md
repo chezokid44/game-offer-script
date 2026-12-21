@@ -8,12 +8,14 @@ Prices come from the stores' own public feeds. Neither feed is officially docume
 so a store could change it without notice. Problems are shown next to each game in the
 admin.
 
-## Test builds
+## Releases
 
-Every pull request gets its own pre-release, tagged `pr-<number>`, on the
-[Releases page](https://github.com/chezokid44/game-offer-script/releases). It holds
-one installable zip for each version of the script, and is replaced on every push
-to the pull request.
+Merging a pull request into `main` publishes a full release, tagged `v<version>`, on the
+[Releases page](https://github.com/chezokid44/game-offer-script/releases). It holds one
+installable zip for each version of the script.
+
+Before that, every open pull request gets its own pre-release for testing, tagged
+`pr-<number>`. It is replaced on every push to the pull request.
 
 | Folder | Zip |
 | --- | --- |
@@ -23,7 +25,7 @@ to the pull request.
 
 - A zip is built once its folder contains files. The shared `engine/` folder is copied into each.
 - `joomla/` needs a `pkg_*.xml` manifest, with each extension in its own folder under `joomla/packages/`.
-- The version number comes from the `VERSION` file.
+- The first release uses the number in the `VERSION` file. Each later one raises the last part by one, such as 0.1.0 to 0.1.1. For a bigger step, change `VERSION` to a higher number, such as 0.2.0.
 - To build the zips yourself, run `scripts/build-zips.sh 0.1.0`. They are saved in `dist/`.
 - `@VERSION@` in an `.xml`, `.php` or `.json` file is replaced with the version when a zip is built.
 
