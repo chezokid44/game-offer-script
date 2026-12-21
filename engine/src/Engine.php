@@ -1,0 +1,29 @@
+<?php
+
+declare(strict_types=1);
+
+namespace GameOffers\Engine;
+
+use GameOffers\Engine\Store\GogStore;
+use GameOffers\Engine\Store\SteamStore;
+use GameOffers\Engine\Store\Store;
+
+/** Puts the parts together. Each platform creates one of these with its own database. */
+final class Engine
+{
+    public readonly Settings $settings;
+    public readonly GameRepository $games;
+    public readonly PriceChecker $checker;
+    public readonly Offers $offers;
+    /** @var array<string, Store> */
+    public readonly array $stores;
+
+    public function __construct(Database $db, HttpClient $http = new CurlHttpClient(), int $pauseMs = 1000)
+    {
+        $this->settings = new Settings($db);
+        $this->games = new GameRepository($db);
+        $this->stores = ['steam' => new SteamStore($http), 'gog' => new GogStore($http)];
+        $this->checker = new PriceChecker($this->games, $this->settings, $this->stores, $pauseMs);
+        $this->offers = new Offers($this->games, $this->settings);
+    }
+}

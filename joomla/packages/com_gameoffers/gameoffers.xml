@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<extension type="component" method="upgrade">
+	<name>com_gameoffers</name>
+	<version>@VERSION@</version>
+	<license>GPL-2.0-or-later</license>
+	<description>COM_GAMEOFFERS_XML_DESCRIPTION</description>
+	<namespace path="src">GameOffers\Component\Gameoffers</namespace>
+	<scriptfile>script.php</scriptfile>
+	<uninstall>
+		<sql>
+			<file driver="mysql" charset="utf8">sql/uninstall.mysql.utf8.sql</file>
+		</sql>
+	</uninstall>
+	<administration>
+		<menu link="option=com_gameoffers">COM_GAMEOFFERS</menu>
+		<files>
+			<filename>access.xml</filename>
+			<filename>config.xml</filename>
+			<folder>engine</folder>
+			<folder>services</folder>
+			<folder>sql</folder>
+			<folder>src</folder>
+		</files>
+		<languages>
+			<language tag="en-GB">language/en-GB/com_gameoffers.ini</language>
+			<language tag="en-GB">language/en-GB/com_gameoffers.sys.ini</language>
+		</languages>
+	</administration>
+</extension>

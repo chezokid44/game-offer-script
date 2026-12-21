@@ -1,0 +1,38 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        php: ['8.3', '8.5']
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pdo_sqlite, pdo_mysql
+      - run: composer install --no-interaction --no-progress
+      - name: Check PHP syntax
+        run: git ls-files '*.php' | xargs -n1 php -l
+      - name: Test on SQLite
+        run: composer test
+      - name: Test on MySQL
+        env:
+          GO_TEST_DSN: mysql:host=127.0.0.1;dbname=offers;charset=utf8mb4
+          GO_TEST_USER: root
+          GO_TEST_PASSWORD: root
+        run: |
+          sudo systemctl start mysql
+          mysql -h127.0.0.1 -uroot -proot -e 'CREATE DATABASE offers'
+          composer test
