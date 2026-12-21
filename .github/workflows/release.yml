@@ -1,0 +1,80 @@
+name: Release
+
+# Merging a pull request into main publishes a full release, tagged v<version>,
+# holding a zip for every version of the script.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+# One at a time, so that two merges cannot pick the same version number.
+concurrency:
+  group: release
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # next-version.sh reads the tags
+          persist-credentials: false
+
+      - name: Build the zips
+        id: build
+        run: |
+          if [[ -n $(git tag --points-at HEAD --list 'v*') ]]; then
+            echo "::notice::This commit has already been released."
+            exit 0
+          fi
+          version=$(scripts/next-version.sh)
+          scripts/build-zips.sh "$version" dist
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        if: steps.build.outputs.version
+        with:
+          name: zips
+          path: dist/*.zip
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: needs.build.outputs.version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: zips
+          path: dist
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          {
+            echo "## Downloads"
+            echo
+            for zip in dist/*.zip; do
+              file=${zip#dist/}
+              echo "- [$file]($GITHUB_SERVER_URL/$GH_REPO/releases/download/v$VERSION/$file)"
+            done
+            echo
+            echo "Install the zip for your version, not the \"Source code\" files."
+          } > notes.md
+
+          gh release create "v$VERSION" dist/*.zip \
+            --target "$GITHUB_SHA" \
+            --title "Game Offers $VERSION" \
+            --notes-file notes.md \
+            --generate-notes \
+            --latest
