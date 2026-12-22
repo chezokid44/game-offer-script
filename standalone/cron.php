@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Checks the prices that are due. Run it every 15 minutes, either as
+ * Checks the prices that are due, and installs updates if that is turned on. Run it every 15 minutes, either as
  * "php cron.php" or by opening cron.php?key=... (see Settings in the admin).
  */
 
@@ -24,4 +24,8 @@ if (!$cli) {
 
 $result = $app->engine->checker->checkDue($cli ? 240 : 20);
 echo $result->summary(), "\n";
+$app->engine->updates->refreshIfDue();
+// Last, because it replaces the files this is running from.
+$update = (new Updater($app))->runAutomatic();
+echo $update === '' ? '' : "$update\n";
 exit($cli && $result->errors !== [] ? 1 : 0);

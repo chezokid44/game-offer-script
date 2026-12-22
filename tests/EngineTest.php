@@ -9,7 +9,9 @@ use GameOffers\Engine\Engine;
 use GameOffers\Engine\OffersView;
 use GameOffers\Engine\PdoDatabase;
 use GameOffers\Engine\Product;
+use GameOffers\Engine\Release;
 use GameOffers\Engine\Schema;
+use GameOffers\Engine\Updates;
 use GameOffers\Engine\UserError;
 use PHPUnit\Framework\TestCase;
 
@@ -44,6 +46,53 @@ final class EngineTest extends TestCase
         self::assertSame(['gog', 'steam'], array_column($offers[0]['offers'], 'store'));
         self::assertSame(50, $offers[0]['offers'][0]['discount']);
         self::assertCount(1, $this->engine->offers->current('steam')[0]['offers']);
+    }
+
+    public function testNewReleaseIsOfferedOnlyWhenItIsNewer(): void
+    {
+        $this->http->feed = self::feed('0.2.0', 'zip');
+        $offered = fn (string $version): ?string => (new Engine($this->db, $this->http, 0, $version))->updates->available()?->version;
+        self::assertNull($offered('0.1.9'));
+
+        $this->engine = new Engine($this->db, $this->http, 0, '0.1.9');
+        self::assertStringContainsString('[install 0.2.0]', $this->admin()->page([]));
+        self::assertSame('0.2.0', $offered('0.2.0-dev.pr7.1'));
+        self::assertNull($offered('0.2.0'));
+        self::assertNull($offered('0.10.0'));
+        self::assertNull($offered('dev'));
+
+        // The answer is kept, so another page does not ask GitHub again.
+        $requests = count($this->http->requests);
+        $this->admin()->page([]);
+        self::assertCount($requests, $this->http->requests);
+    }
+
+    public function testUpdateCheckRefusesOtherDownloadsAndDamagedZips(): void
+    {
+        $updates = (new Engine($this->db, $this->http, 0, '0.1.0'))->updates;
+        $this->http->feed = str_replace('chezokid44', 'someone-else', self::feed('0.2.0', 'zip'));
+        try {
+            $updates->refresh();
+            self::fail('A download from elsewhere was accepted.');
+        } catch (UserError) {
+            self::assertNull($updates->available());
+        }
+
+        $this->http->feed = self::feed('0.2.0', 'zip');
+        $updates->refresh();
+        $this->http->zip = 'zip';
+        self::assertSame('zip', $updates->download($updates->available(), 'standalone'));
+        $this->http->zip = 'zi';
+        $this->expectException(UserError::class);
+        $updates->download($updates->available(), 'standalone');
+    }
+
+    private static function feed(string $version, string $zip): string
+    {
+        return json_encode(['version' => $version, 'php' => '8.3', 'zips' => ['standalone' => [
+            'url' => Updates::REPOSITORY . "/releases/download/v$version/game-offers-standalone-$version.zip",
+            'sha256' => hash('sha256', $zip),
+        ]]], JSON_THROW_ON_ERROR);
     }
 
     public function testSorting(): void
@@ -327,6 +376,16 @@ final class EngineTest extends TestCase
             }
 
             public function scheduleHelp(): string
+            {
+                return '';
+            }
+
+            public function updateButton(Release $release): string
+            {
+                return "[install $release->version]";
+            }
+
+            public function updateHelp(): string
             {
                 return '';
             }

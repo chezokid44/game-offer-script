@@ -11,4 +11,5 @@ const GO_ROOT = __DIR__ . '/..';
 // The engine sits inside the folder in a release, and beside it in the repository.
 require is_dir(GO_ROOT . '/engine') ? GO_ROOT . '/engine/autoload.php' : GO_ROOT . '/../engine/autoload.php';
 require __DIR__ . '/App.php';
+require __DIR__ . '/Updater.php';
 require __DIR__ . '/StandaloneHost.php';

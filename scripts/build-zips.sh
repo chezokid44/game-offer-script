@@ -8,6 +8,11 @@
 #   wordpress/   -> game-offers-wordpress-<label>.zip
 #   joomla/      -> game-offers-joomla-<label>.zip
 # The shared engine/ folder is copied into each of them.
+#
+# It also writes the two files that installed copies read to find a new version.
+# Attach them to a full release only:
+#   updates.json       read by the script itself, and by WordPress through it
+#   joomla-update.xml  read by Joomla's own updater
 set -euo pipefail
 
 label=${1:?Usage: build-zips.sh <version-label> [output-dir]}
@@ -19,7 +24,7 @@ fi
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 mkdir -p "${2:-$root/dist}"
 out=$(cd "${2:-$root/dist}" && pwd)
-rm -f "$out"/game-offers-*.zip
+rm -f "$out"/game-offers-*.zip "$out/updates.json" "$out/joomla-update.xml"
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -66,7 +71,6 @@ if has_files "$root/joomla"; then
     exit 1
   fi
   cp -R "$root/joomla" "$work/joomla"
-  set_version "$work/joomla"
   for extension in "$work"/joomla/packages/*/; do
     [[ -d $extension ]] || continue
     extension=${extension%/}
@@ -74,10 +78,59 @@ if has_files "$root/joomla"; then
     if [[ $(basename "$extension") == com_* ]]; then
       add_engine "$extension"
     fi
+    set_version "$extension"
     make_zip "$extension.zip" "$extension" .
     rm -rf "$extension"
   done
+  set_version "$work/joomla"
   make_zip "$out/game-offers-joomla-$label.zip" "$work/joomla" .
+fi
+
+downloads="https://github.com/chezokid44/game-offer-script/releases/download/v$label"
+# The requirements in the plugin header stand for every version of the script.
+php=$(sed -n 's/^ \* Requires PHP: *//p' "$root/wordpress/game-offers.php")
+wordpress=$(sed -n 's/^ \* Requires at least: *//p' "$root/wordpress/game-offers.php")
+checksum() { sha256sum "$1" | cut -d' ' -f1; }
+
+zips=
+for name in standalone wordpress joomla; do
+  file=game-offers-$name-$label.zip
+  [[ -f $out/$file ]] || continue
+  zips+="${zips:+,}
+    \"$name\": {\"url\": \"$downloads/$file\", \"sha256\": \"$(checksum "$out/$file")\"}"
+done
+cat > "$out/updates.json" <<EOF
+{
+  "version": "$label",
+  "php": "$php",
+  "wordpress": "$wordpress",
+  "zips": {$zips
+  }
+}
+EOF
+
+if [[ -f $out/game-offers-joomla-$label.zip ]]; then
+  cat > "$out/joomla-update.xml" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<updates>
+	<update>
+		<name>Game Offers</name>
+		<description>Tracks games on Steam and GOG and shows the ones on offer.</description>
+		<element>pkg_gameoffers</element>
+		<type>package</type>
+		<client>site</client>
+		<version>$label</version>
+		<infourl title="Game Offers $label">https://github.com/chezokid44/game-offer-script/releases/tag/v$label</infourl>
+		<downloads>
+			<downloadurl type="full" format="zip">$downloads/game-offers-joomla-$label.zip</downloadurl>
+		</downloads>
+		<sha256>$(checksum "$out/game-offers-joomla-$label.zip")</sha256>
+		<tags><tag>stable</tag></tags>
+		<targetplatform name="joomla" version="[56]\."/>
+		<php_minimum>$php</php_minimum>
+	</update>
+</updates>
+EOF
 fi
 
 if compgen -G "$out/game-offers-*.zip" >/dev/null; then

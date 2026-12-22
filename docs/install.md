@@ -20,8 +20,14 @@ Visitors see the offers at `https://your-site/game-offers/`.
 nginx, add `location ~ /game-offers/(data|lib)/ { deny all; }`. The SQLite file also
 has a long random name.
 
-**Update.** Copy the `data` folder somewhere safe, then upload the new files over the
-old ones. The zip never contains your settings or games.
+**Update.** The admin says when there is a new version. Choose **Update now**, or tick
+**Install new versions automatically** in **Settings**, which needs the cron job. Every file
+of the script is replaced, so keep changes of your own elsewhere. The `data` folder, with
+your settings and games, is left alone.
+
+If the server does not let the script replace its own files, run `php cli.php update` as
+the user who owns them, or do it by hand: copy the `data` folder somewhere safe, then
+upload the new files over the old ones.
 
 **Forgotten password.** Run `php cli.php reset-password` on the server. `php cli.php`
 lists the other commands.
@@ -41,7 +47,8 @@ Needs WordPress 7.0 or newer.
 WordPress only runs scheduled work when someone visits. For a quiet site, **Settings**
 shows a cron job to add.
 
-**Update.** Upload the new zip the same way and choose to replace the current version.
+**Update.** New versions appear in **Game Offers** and on the **Plugins** page. Choose
+**Update now**, or **Enable auto-updates** on the Plugins page.
 Deleting the plugin deletes its games and prices.
 
 ## Joomla
@@ -56,8 +63,15 @@ Joomla 5 itself runs on older PHP, so check that yours is on 8.3 under **System,
 Joomla only runs scheduled tasks when someone visits. For a quiet site, **Settings**
 shows a cron job to add.
 
-**Update.** Install the new zip over the old one. Uninstalling the package deletes its
-games and prices.
+**Update.** New versions appear in **Game Offers** and under **System, Update, Extensions**.
+Tick Game Offers there and choose **Update**. Uninstalling the package deletes its games
+and prices.
+
+## Updating from 0.1.3 or older
+
+These versions cannot update themselves. Install the newest zip by hand once: upload the
+files over the old ones (standalone, keeping `data`), or install the zip over the current
+version (WordPress and Joomla). After that, updates work as described above.
 
 ## Affiliate links
 

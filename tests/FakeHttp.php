@@ -14,6 +14,10 @@ final class FakeHttp implements HttpClient
     public array $gog = [];
     /** @var array<string, string> GOG slug => ID, in the catalogue */
     public array $catalog = [];
+    /** The updates.json of the newest release. */
+    public string $feed = '';
+    /** The zip attached to it. */
+    public string $zip = '';
     /** Host that answers with HTTP 429. */
     public string $failing = '';
     /** @var list<string> */
@@ -26,6 +30,10 @@ final class FakeHttp implements HttpClient
         parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
         if ($host === $this->failing) {
             throw StoreException::forStatus(429);
+        }
+
+        if ($host === 'github.com') {
+            return str_ends_with($url, '/updates.json') ? $this->feed : $this->zip;
         }
 
         return json_encode(match (true) {

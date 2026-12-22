@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use GameOffers\Engine\Admin\AdminHost;
 use GameOffers\Engine\Format;
+use GameOffers\Engine\Release;
 
 final class StandaloneHost implements AdminHost
 {
@@ -37,5 +38,24 @@ final class StandaloneHost implements AdminHost
             . "<pre><code>*/15 * * * * php $file</code></pre>"
             . '<p>If your host can only open a web address on a schedule, use this one instead. Keep it private.</p>'
             . "<pre><code>$url</code></pre>";
+    }
+
+    public function updateButton(Release $release): string
+    {
+        $error = (new Updater($this->app))->lastError();
+
+        return '<form method="post" action="admin.php">' . App::tokenField()
+            . '<button class="button button-primary" name="update" value="1">Update now</button></form>'
+            . ($error === '' ? '' : '<p class="go-error">The last automatic update failed: ' . Format::html($error) . '</p>');
+    }
+
+    public function updateHelp(): string
+    {
+        $on = (new Updater($this->app))->isAutomatic() ? ' checked' : '';
+
+        return '<form method="post" action="admin.php">' . App::tokenField()
+            . "<p><label><input type=\"checkbox\" name=\"auto\" value=\"1\"$on> Install new versions automatically</label>"
+            . '<small>The cron job above does this, so it must be running.</small></p>'
+            . '<p><button class="button button-primary" name="update_settings" value="1">Save</button></p></form>';
     }
 }
