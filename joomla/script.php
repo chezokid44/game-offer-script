@@ -12,7 +12,7 @@ use Joomla\Database\DatabaseInterface;
 class pkg_gameoffersInstallerScript extends InstallerScript
 {
     protected $minimumPhp = '8.3';
-    protected $minimumJoomla = '6.0';
+    protected $minimumJoomla = '5.0';
 
     public function preflight($type, $parent)
     {

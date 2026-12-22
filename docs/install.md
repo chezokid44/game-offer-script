@@ -46,7 +46,8 @@ Deleting the plugin deletes its games and prices.
 
 ## Joomla
 
-Needs Joomla 6 with MySQL or MariaDB.
+Needs Joomla 5 or 6 with MySQL or MariaDB.
+Joomla 5 itself runs on older PHP, so check that yours is on 8.3 under **System, System Information**.
 
 1. Go to **System, Install, Extensions** and upload the zip. It installs the component, the module and the scheduled price check together.
 2. Open **Components, Game Offers** and add your games.
