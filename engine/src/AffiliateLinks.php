@@ -70,8 +70,10 @@ final class AffiliateLinks
             return "https://$host$game[path]?" . http_build_query($query);
         }
 
-        // A network's tracking link with the destination in "url". Adtraction's general link can leave it out.
-        if (isset($query['url']) || $host === 'track.adtraction.com') {
+        // A network's tracking link with the destination in "url". Adtraction's general link leaves it out. It uses
+        // several domains, such as go.adt256.com, so know it by its shape. "url" has to be the last parameter.
+        $isAdtraction = ($parts['path'] ?? '') === '/t/t' && isset($query['a'], $query['as']);
+        if (isset($query['url']) || $isAdtraction) {
             unset($query['url']);
 
             return "https://$host" . ($parts['path'] ?? '/') . '?' . http_build_query($query + ['url' => $gameUrl]);
