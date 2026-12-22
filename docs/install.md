@@ -67,8 +67,8 @@ offers says the links are affiliate links. Admin pages always link straight to t
 
 These kinds of link work:
 
-- GOG's own, such as `https://af.gog.com/?as=1234567890`
-- Adtraction's tracking link, such as `https://track.adtraction.com/t/t?a=1&as=1234567890&t=2&tk=1`
+- the tracking link from Adtraction, the network GOG uses, such as `https://go.adt256.com/t/t?a=1578845458&as=1234567890&t=2&tk=1`
+- GOG's short form, such as `https://af.gog.com/?as=1234567890`
 - any other `https://` link, with `{url}` where the address of the game belongs
 
 Some ad blockers stop affiliate links from opening.

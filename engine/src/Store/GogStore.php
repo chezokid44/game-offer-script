@@ -28,7 +28,7 @@ final class GogStore implements Store
 
     public function affiliateExample(): string
     {
-        return 'https://af.gog.com/?as=1234567890';
+        return 'https://go.adt256.com/t/t?a=1578845458&as=1234567890&t=2&tk=1';
     }
 
     public function batchSize(): int
