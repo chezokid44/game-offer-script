@@ -55,6 +55,10 @@ final class AdminApp
                     $back = ['go_view' => 'settings'];
 
                     return $this->saveSettings($post);
+                case 'affiliates':
+                    $back = ['go_view' => 'settings'];
+
+                    return $this->saveAffiliates($post);
                 case 'check':
                     $result = $this->engine->checker->checkGame($id);
 
@@ -189,6 +193,26 @@ final class AdminApp
         $result = $this->engine->checker->checkAll(self::BUDGET);
 
         return new AdminResponse('Settings saved. ' . $result->summary(), !$result->busy && $result->errors === []);
+    }
+
+    /** @param array<string, mixed> $post */
+    private function saveAffiliates(array $post): AdminResponse
+    {
+        foreach ($this->affiliateStores() as $key => $store) {
+            $this->engine->affiliates->save(
+                $store,
+                self::text($post, "go_affiliate_on_$key") === '1',
+                self::text($post, "go_affiliate_link_$key"),
+            );
+        }
+
+        return new AdminResponse('Affiliate links saved.', true, ['go_view' => 'settings']);
+    }
+
+    /** @return array<string, Store> */
+    private function affiliateStores(): array
+    {
+        return array_filter($this->engine->stores, static fn (Store $store): bool => $store->affiliateExample() !== '');
     }
 
     private function gamesPage(): string
@@ -415,9 +439,35 @@ final class AdminApp
             . self::field('Minimum discount (%)', 'go_minimum', (string) $settings->minDiscount(), 'required inputmode="numeric" maxlength="3"', 'Smaller discounts are not shown as offers.')
             . self::select('Sort offers by', 'go_sort', Settings::SORTS, $settings->sort())
             . '<p><button class="button button-primary btn btn-primary" name="go_action" value="settings">Save settings</button></p></form>'
+            . $this->affiliateForm()
             . '<h2>Automatic checks</h2><p>Last run: '
             . ($lastRun === 0 ? 'never' : Format::html(Format::time($lastRun, $this->host->timezone()))) . '.</p>'
             . $this->host->scheduleHelp();
+    }
+
+    private function affiliateForm(): string
+    {
+        $html = '<h2>Affiliate links</h2><form method="post" action="' . $this->url() . '">' . $this->host->tokenField()
+            . '<p>Visitors who choose an offer go through your affiliate link to that game\'s page. A short note under the offers tells them so. Steam has no affiliate programme, so its links always go straight to the store.</p>';
+        foreach ($this->affiliateStores() as $key => $store) {
+            $label = Format::html($store->label());
+            $on = $this->engine->affiliates->isEnabled($store) ? ' checked' : '';
+            $html .= "<p><label><input type=\"checkbox\" name=\"go_affiliate_on_$key\" value=\"1\"$on> Use my affiliate link for $label</label></p>"
+                . self::field(
+                    "$label affiliate link",
+                    "go_affiliate_link_$key",
+                    $this->engine->affiliates->saved($store),
+                    'maxlength="1000"',
+                    'Paste your general link, such as ' . Format::html($store->affiliateExample())
+                    . '. The address of each game is added for you. If your link works differently, put <code>{url}</code> where the address of the game belongs.',
+                );
+            $link = $this->engine->affiliates->forGame($store, 'https://www.gog.com/en/game/the_witcher_2');
+            if ($link !== null) {
+                $html .= '<p>Example: <a href="' . Format::link($link) . '" target="_blank" rel="noopener">' . Format::html($link) . '</a></p>';
+            }
+        }
+
+        return $html . '<p><button class="button button-primary btn btn-primary" name="go_action" value="affiliates">Save affiliate links</button></p></form>';
     }
 
     private function scheduleWarning(bool $hasGames): string

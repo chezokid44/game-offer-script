@@ -25,5 +25,6 @@
 .go-list .go-cover { flex: 0 0 min(30%, 160px); border-radius: 4px; overflow: hidden; }
 .go-list .go-prices { flex: 0 1 320px; }
 @container (min-width: 620px) { .go-list .go-body { flex-direction: row; align-items: center; } }
-.go-checked { margin: 1rem 0 0; font-size: .85rem; opacity: .8; }
+.go-checked, .go-affiliate { margin: 1rem 0 0; font-size: .85rem; opacity: .8; }
+.go-affiliate { margin-top: .25rem; }
 .go-empty { padding: 2rem 1rem; border: 1px solid var(--go-line); border-radius: 6px; text-align: center; }

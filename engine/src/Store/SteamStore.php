@@ -27,6 +27,11 @@ final class SteamStore implements Store
         return 'Steam';
     }
 
+    public function affiliateExample(): string
+    {
+        return '';
+    }
+
     public function batchSize(): int
     {
         return 20;

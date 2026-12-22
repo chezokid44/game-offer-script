@@ -32,6 +32,9 @@ interface Store
      */
     public function find(string $linkOrId, string $country): ?Product;
 
+    /** An example affiliate link for the settings page, or '' when the store has no affiliate programme. */
+    public function affiliateExample(): string;
+
     /** Most IDs to send in one prices() call. */
     public function batchSize(): int;
 

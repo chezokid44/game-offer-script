@@ -171,7 +171,8 @@ final class App
         header("Content-Security-Policy: default-src 'none'; img-src https:; style-src 'self'; form-action 'self'; base-uri 'none'"
             . ($public ? '' : "; frame-ancestors 'none'"));
         header('X-Content-Type-Options: nosniff');
-        header('Referrer-Policy: same-origin');
+        // Affiliate networks may need to see which site a visitor came from.
+        header('Referrer-Policy: ' . ($public ? 'strict-origin-when-cross-origin' : 'same-origin'));
         if (!$public) {
             header('Cache-Control: no-store');
         }

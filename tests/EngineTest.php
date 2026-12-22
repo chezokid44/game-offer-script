@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use GameOffers\Engine\Admin\AdminApp;
 use GameOffers\Engine\Admin\AdminHost;
+use GameOffers\Engine\AffiliateLinks;
 use GameOffers\Engine\Engine;
 use GameOffers\Engine\OffersView;
 use GameOffers\Engine\PdoDatabase;
@@ -187,6 +188,59 @@ final class EngineTest extends TestCase
         self::assertNull($gog->find('https://www.gog.com/en/game/not_there', 'GB'));
         self::assertFalse($gog->ownsLink('https://evil.example/?gog.com/'));
         self::assertSame(['10'], array_column($steam->search('game', 'GB'), 'id'));
+    }
+
+    public function testAffiliateLinkFormats(): void
+    {
+        $game = 'https://www.gog.com/en/game/the_witcher_2';
+        $encoded = 'https%3A%2F%2Fwww.gog.com%2Fen%2Fgame%2Fthe_witcher_2';
+        $expected = [
+            'https://af.gog.com/?as=12' => 'https://af.gog.com/en/game/the_witcher_2?as=12',
+            'https://af.gog.com?as=12' => 'https://af.gog.com/en/game/the_witcher_2?as=12',
+            'https://af.gog.com/game/diablo?as=12' => 'https://af.gog.com/en/game/the_witcher_2?as=12',
+            'https://track.adtraction.com/t/t?a=1&as=12&t=2&tk=1' => "https://track.adtraction.com/t/t?a=1&as=12&t=2&tk=1&url=$encoded",
+            'https://track.adtraction.com/t/t?a=1&as=12&t=2&tk=1&url=http://www.gog.com' => "https://track.adtraction.com/t/t?a=1&as=12&t=2&tk=1&url=$encoded",
+            'https://net.example/go/{url}/me' => "https://net.example/go/$encoded/me",
+            'https://af.gog.com/' => null,
+            'https://net.example/?id=1' => null,
+            'https://evilgog.com/?as=1' => null,
+            'http://af.gog.com/?as=12' => null,
+            'javascript:alert({url})' => null,
+            'not a link' => null,
+        ];
+        foreach ($expected as $link => $result) {
+            self::assertSame($result, AffiliateLinks::apply($link, $game), $link);
+        }
+    }
+
+    public function testAffiliateLinksAreUsedOnlyWhenEnabledAndEntered(): void
+    {
+        $this->http->steam = ['1' => [1000, 500]];
+        $this->http->gog = ['5' => [1000, 500]];
+        $this->engine->games->add('Game', [
+            new Product('steam', '1', 'Game', 'https://store.steampowered.com/app/1/'),
+            new Product('gog', '5', 'Game', 'https://www.gog.com/en/game/five'),
+        ]);
+        $this->engine->checker->checkAll(10);
+        $page = fn (): string => (new OffersView($this->engine, new DateTimeZone('UTC')))->render([], []);
+        $save = ['go_action' => 'affiliates', 'go_affiliate_on_gog' => '1', 'go_affiliate_link_gog' => 'https://af.gog.com/?as=12'];
+        $admin = $this->admin();
+
+        self::assertTrue($admin->submit($save)->ok);
+        self::assertStringContainsString('href="https://af.gog.com/en/game/five?as=12" rel="noopener nofollow sponsored"', $page());
+        self::assertStringContainsString('href="https://store.steampowered.com/app/1/" rel="noopener nofollow"', $page());
+        self::assertStringContainsString('Links to GOG are affiliate links', $page());
+
+        self::assertFalse($admin->submit(['go_affiliate_link_gog' => 'https://net.example/'] + $save)->ok);
+        self::assertStringContainsString('af.gog.com', $page(), 'a refused link leaves the old one in place');
+
+        self::assertTrue($admin->submit(['go_affiliate_on_gog' => ''] + $save)->ok);
+        self::assertStringContainsString('href="https://www.gog.com/en/game/five"', $page());
+        self::assertStringNotContainsString('affiliate', $page());
+        self::assertStringContainsString('as=12', $admin->page(['go_view' => 'settings']), 'the link is kept while turned off');
+
+        self::assertTrue($admin->submit(['go_affiliate_link_gog' => ''] + $save)->ok);
+        self::assertStringContainsString('href="https://www.gog.com/en/game/five"', $page());
     }
 
     public function testAGameCannotBeTrackedTwice(): void
