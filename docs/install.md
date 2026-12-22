@@ -46,7 +46,8 @@ Deleting the plugin deletes its games and prices.
 
 ## Joomla
 
-Needs Joomla 6 with MySQL or MariaDB.
+Needs Joomla 5 or 6 with MySQL or MariaDB.
+Joomla 5 itself runs on older PHP, so check that yours is on 8.3 under **System, System Information**.
 
 1. Go to **System, Install, Extensions** and upload the zip. It installs the component, the module and the scheduled price check together.
 2. Open **Components, Game Offers** and add your games.
@@ -57,3 +58,17 @@ shows a cron job to add.
 
 **Update.** Install the new zip over the old one. Uninstalling the package deletes its
 games and prices.
+
+## Affiliate links
+
+In **Settings, Affiliate links**, tick the box for GOG and paste your affiliate link.
+Visitors then go through it to the page of the game they chose, and a note under the
+offers says the links are affiliate links. Admin pages always link straight to the store.
+
+These kinds of link work:
+
+- GOG's own, such as `https://af.gog.com/?as=1234567890`
+- Adtraction's tracking link, such as `https://track.adtraction.com/t/t?a=1&as=1234567890&t=2&tk=1`
+- any other `https://` link, with `{url}` where the address of the game belongs
+
+Some ad blockers stop affiliate links from opening.

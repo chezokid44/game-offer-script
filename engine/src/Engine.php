@@ -15,6 +15,7 @@ final class Engine
     public readonly GameRepository $games;
     public readonly PriceChecker $checker;
     public readonly Offers $offers;
+    public readonly AffiliateLinks $affiliates;
     /** @var array<string, Store> */
     public readonly array $stores;
 
@@ -25,5 +26,6 @@ final class Engine
         $this->stores = ['steam' => new SteamStore($http), 'gog' => new GogStore($http)];
         $this->checker = new PriceChecker($this->games, $this->settings, $this->stores, $pauseMs);
         $this->offers = new Offers($this->games, $this->settings);
+        $this->affiliates = new AffiliateLinks($this->settings);
     }
 }

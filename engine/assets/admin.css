@@ -32,6 +32,7 @@
 .go-field { margin: 1rem 0; }
 .go-field label { display: block; margin-bottom: .25rem; font-weight: 600; }
 .go-field input, .go-field select { width: 100%; max-width: 520px; box-sizing: border-box; }
+.go-admin p { overflow-wrap: anywhere; }
 .go-warning { margin: 0 0 1.25rem; padding: .75rem 1rem; border-left: 4px solid #b26a00; background: #fff4e0; color: #3b2600; }
 .go-admin .go-warning a { color: inherit; }
 @media (min-width: 1000px) { .go-actions { min-width: 270px; } }

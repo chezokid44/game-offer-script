@@ -26,6 +26,11 @@ final class GogStore implements Store
         return 'GOG';
     }
 
+    public function affiliateExample(): string
+    {
+        return 'https://af.gog.com/?as=1234567890';
+    }
+
     public function batchSize(): int
     {
         return 20;

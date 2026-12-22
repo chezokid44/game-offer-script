@@ -59,7 +59,28 @@ final class OffersView
             $html .= "<ul class=\"go-games go-$layout\">" . implode('', array_map($this->game(...), $games)) . '</ul>';
         }
 
-        return $html . $this->checkedAt($games) . '</div>';
+        return $html . $this->checkedAt($games) . $this->disclosure($games) . '</div>';
+    }
+
+    /**
+     * Tells visitors about affiliate links, whenever one is on the page.
+     *
+     * @param list<array<string, mixed>> $games
+     */
+    private function disclosure(array $games): string
+    {
+        $labels = [];
+        foreach ($games as $game) {
+            foreach ($game['offers'] as $offer) {
+                $store = $this->engine->stores[$offer['store']];
+                if ($this->engine->affiliates->forGame($store, $offer['url']) !== null) {
+                    $labels[$offer['store']] = $store->label();
+                }
+            }
+        }
+
+        return $labels === [] ? '' : '<p class="go-affiliate">Links to ' . Format::html(implode(' and ', $labels))
+            . ' are affiliate links. We may earn a commission if you buy through them, at no extra cost to you.</p>';
     }
 
     /** @param array<string, mixed> $query */
@@ -111,16 +132,19 @@ final class OffersView
         }
         $html .= "</div><div class=\"go-body\"><h3 class=\"go-title\">$title</h3><ul class=\"go-prices\">";
         foreach ($offers as $i => $offer) {
-            $label = Format::html($this->engine->stores[$offer['store']]->label());
+            $store = $this->engine->stores[$offer['store']];
+            $label = Format::html($store->label());
+            $affiliate = $this->engine->affiliates->forGame($store, $offer['url']);
             $html .= sprintf(
-                '<li><a class="go-offer" href="%s" rel="noopener nofollow" aria-label="%s">'
+                '<li><a class="go-offer" href="%s" rel="noopener nofollow%s" aria-label="%s">'
                 . '<span class="go-store">%s%s</span><span class="go-discount">-%d%%</span>'
                 . '<span class="go-amounts"><s>%s</s> <strong>%s</strong></span></a></li>',
-                Format::link($offer['url']),
+                Format::link($affiliate ?? $offer['url']),
+                $affiliate === null ? '' : ' sponsored',
                 Format::html(sprintf(
                     '%s at %s: %s, was %s, %d%% off%s',
                     $game['title'],
-                    $this->engine->stores[$offer['store']]->label(),
+                    $store->label(),
                     Format::price($offer['sale_price'], $offer['currency']),
                     Format::price($offer['base_price'], $offer['currency']),
                     $offer['discount'],
