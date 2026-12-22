@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use GameOffers\Engine\Admin\AdminApp;
+use GameOffers\Engine\UserError;
 
 require __DIR__ . '/lib/bootstrap.php';
 
@@ -60,6 +61,22 @@ if ($posted && isset($_POST['new_password'])) {
     $app->setPassword($input('new_password'));
     $app->refreshLogin();
     $redirect('admin.php', 'Password changed.');
+}
+if ($posted && isset($_POST['update_settings'])) {
+    $app->engine->settings->set('update_auto', $input('auto') === '1' ? '1' : '0');
+    $redirect('admin.php?go_view=settings', 'Update setting saved.');
+}
+if ($posted && isset($_POST['update'])) {
+    $release = $app->engine->updates->available();
+    if ($release === null) {
+        $redirect('admin.php', 'You have the latest version.');
+    }
+    try {
+        (new Updater($app))->install($release);
+    } catch (UserError $e) {
+        $redirect('admin.php', $e->getMessage(), false);
+    }
+    $redirect('admin.php', "Updated to version $release->version.");
 }
 if ($posted) {
     $response = $admin->submit($_POST);

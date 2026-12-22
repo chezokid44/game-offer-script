@@ -8,6 +8,8 @@ use GameOffers\Engine\Admin\AdminApp;
 use GameOffers\Engine\Engine;
 use GameOffers\Engine\OffersView;
 use GameOffers\Engine\Schema;
+use GameOffers\Engine\Updates;
+use GameOffers\Engine\UserError;
 
 final class Plugin
 {
@@ -30,6 +32,68 @@ final class Plugin
         add_action(self::CRON, static fn () => self::engine()->checker->checkDue(20));
         add_action('init', self::init(...));
         add_action('admin_menu', self::menu(...));
+        // WordPress asks this, named after the host in the plugin's Update URI, whenever it checks for updates.
+        add_filter('update_plugins_github.com', self::update(...), 10, 3);
+        add_filter('plugins_api', self::details(...), 10, 3);
+    }
+
+    /** @param array<string, mixed>|false $update */
+    private static function update(array|false $update, array $plugin, string $file): array|false
+    {
+        $updates = self::engine()->updates;
+        if ($file !== plugin_basename(self::$file) || !$updates->isSupported()) {
+            return $update;
+        }
+        try {
+            $updates->refresh();
+        } catch (UserError) {
+            // Offer the newest version already known about.
+        }
+        $release = $updates->latest();
+
+        return $release === null || !isset($release->zips['wordpress']) ? $update : [
+            'slug' => self::PAGE,
+            'version' => $release->version,
+            'url' => $release->notesUrl(),
+            'package' => $release->zips['wordpress']['url'],
+            'requires' => $release->wordpress,
+            'requires_php' => $release->php,
+        ];
+    }
+
+    /** Fills the "View details" window, which would otherwise look for the plugin on wordpress.org. */
+    private static function details(mixed $result, string $action, object $args): mixed
+    {
+        $release = $action === 'plugin_information' && ($args->slug ?? '') === self::PAGE ? self::engine()->updates->latest() : null;
+
+        return $release === null ? $result : (object) [
+            'name' => 'Game Offers',
+            'slug' => self::PAGE,
+            'version' => $release->version,
+            'homepage' => Updates::REPOSITORY,
+            'requires' => $release->wordpress,
+            'requires_php' => $release->php,
+            'sections' => ['changelog' => '<p><a href="' . esc_url($release->notesUrl()) . '" target="_blank">See what changed in '
+                . esc_html($release->version) . '</a></p>'],
+        ];
+    }
+
+    /** Hands over to WordPress, which installs the plugin and shows its progress. */
+    private static function startUpdate(): never
+    {
+        if (!current_user_can('update_plugins')) {
+            wp_die('You are not allowed to update plugins on this site.', 403);
+        }
+        // WordPress only installs an update that it has found itself.
+        wp_clean_plugins_cache();
+        wp_update_plugins();
+        $plugin = plugin_basename(self::$file);
+        wp_safe_redirect(add_query_arg([
+            'action' => 'upgrade-plugin',
+            'plugin' => rawurlencode($plugin),
+            '_wpnonce' => wp_create_nonce("upgrade-plugin_$plugin"),
+        ], network_admin_url('update.php')), 303);
+        exit;
     }
 
     public static function engine(): Engine
@@ -106,6 +170,9 @@ final class Plugin
             return;
         }
         check_admin_referer(self::PAGE, 'go_nonce');
+        if (($_POST['go_action'] ?? '') === 'update') {
+            self::startUpdate();
+        }
         $host = new WpAdminHost();
         $response = (new AdminApp(self::engine(), $host))->submit(wp_unslash($_POST));
         if ($response->message !== '') {

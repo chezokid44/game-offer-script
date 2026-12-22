@@ -6,6 +6,7 @@
  * Version: @VERSION@
  * Requires at least: 7.0
  * Requires PHP: 8.3
+ * Update URI: https://github.com/chezokid44/game-offer-script
  * License: GPL-2.0-or-later
  */
 

@@ -29,6 +29,16 @@ Before that, every open pull request gets its own pre-release for testing, tagge
 - To build the zips yourself, run `scripts/build-zips.sh 0.1.0`. They are saved in `dist/`.
 - `@VERSION@` in an `.xml`, `.php` or `.json` file is replaced with the version when a zip is built.
 
+### Updates
+
+Installed copies look for a newer version in two files attached to each full release:
+`updates.json` (standalone and WordPress) and `joomla-update.xml` (Joomla). Both are read
+through GitHub's `releases/latest` address, so:
+
+- merging to `main` offers the new version to every installed copy, and a standalone or WordPress copy with automatic updates on installs it
+- pull request builds are never offered
+- the repository must stay public and keep its name
+
 ## Development
 
 - `engine/` has the price checks, offer rules, admin pages and public list. The other folders only connect it to their platform's login, database and scheduler.

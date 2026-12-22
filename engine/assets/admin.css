@@ -9,7 +9,7 @@
 .go-admin input[type=text], .go-admin select { padding: .4rem .6rem; border: 1px solid #8c8f94; border-radius: 4px; font: inherit; }
 .go-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .5rem; }
 .go-admin h2 { margin: 0 0 .75rem; font-size: 1.25rem; }
-.go-admin form + h2 { margin-top: 2rem; }
+.go-admin form + h2, .go-admin pre + h2, .go-admin p + h2 { margin-top: 2rem; }
 .go-table { width: 100%; border-collapse: collapse; }
 .go-table th, .go-table td { padding: .75rem .75rem .75rem 0; border-bottom: 1px solid #dcdfe3; text-align: left; vertical-align: top; }
 .go-name img { float: left; width: 92px; height: 43px; margin-right: .75rem; border-radius: 3px; }
@@ -35,6 +35,9 @@
 .go-admin p { overflow-wrap: anywhere; }
 .go-warning { margin: 0 0 1.25rem; padding: .75rem 1rem; border-left: 4px solid #b26a00; background: #fff4e0; color: #3b2600; }
 .go-admin .go-warning a { color: inherit; }
+.go-update { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.25rem; margin: 0 0 1.25rem; padding: .75rem 1rem; border-left: 4px solid #0b57a4; background: #e8f1fb; color: #10253c; }
+.go-update p { margin: 0; }
+.go-admin .go-update a { color: #0b57a4; }
 @media (min-width: 1000px) { .go-actions { min-width: 270px; } }
 @media (max-width: 700px) {
   .go-table thead { display: none; }

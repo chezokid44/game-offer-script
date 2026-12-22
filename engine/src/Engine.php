@@ -16,16 +16,22 @@ final class Engine
     public readonly PriceChecker $checker;
     public readonly Offers $offers;
     public readonly AffiliateLinks $affiliates;
+    public readonly Updates $updates;
     /** @var array<string, Store> */
     public readonly array $stores;
 
-    public function __construct(Database $db, HttpClient $http = new CurlHttpClient(), int $pauseMs = 1000)
-    {
+    public function __construct(
+        Database $db,
+        HttpClient $http = new CurlHttpClient(),
+        int $pauseMs = 1000,
+        string $version = Version::NUMBER,
+    ) {
         $this->settings = new Settings($db);
         $this->games = new GameRepository($db);
         $this->stores = ['steam' => new SteamStore($http), 'gog' => new GogStore($http)];
         $this->checker = new PriceChecker($this->games, $this->settings, $this->stores, $pauseMs);
         $this->offers = new Offers($this->games, $this->settings);
         $this->affiliates = new AffiliateLinks($this->settings);
+        $this->updates = new Updates($this->settings, $http, $version);
     }
 }

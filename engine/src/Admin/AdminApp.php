@@ -59,6 +59,16 @@ final class AdminApp
                     $back = ['go_view' => 'settings'];
 
                     return $this->saveAffiliates($post);
+                case 'check_updates':
+                    $back = ['go_view' => 'settings'];
+                    $this->engine->updates->refresh();
+                    $release = $this->engine->updates->available();
+
+                    return new AdminResponse(
+                        $release === null ? 'You have the latest version.' : "Version $release->version is available.",
+                        true,
+                        $back,
+                    );
                 case 'check':
                     $result = $this->engine->checker->checkGame($id);
 
@@ -90,6 +100,7 @@ final class AdminApp
     /** @param array<string, mixed> $query unslashed */
     public function page(array $query): string
     {
+        $this->engine->updates->refreshIfDue();
         $view = self::text($query, 'go_view');
         $id = (int) self::text($query, 'go_id');
         $body = match ($view) {
@@ -110,7 +121,7 @@ final class AdminApp
             );
         }
 
-        return "<div class=\"go-admin\"><nav class=\"go-tabs\" aria-label=\"Game offers\">$tabs</nav>$body</div>";
+        return "<div class=\"go-admin\"><nav class=\"go-tabs\" aria-label=\"Game offers\">$tabs</nav>{$this->updateNotice()}$body</div>";
     }
 
     /** @param array<string, mixed> $post */
@@ -442,7 +453,38 @@ final class AdminApp
             . $this->affiliateForm()
             . '<h2>Automatic checks</h2><p>Last run: '
             . ($lastRun === 0 ? 'never' : Format::html(Format::time($lastRun, $this->host->timezone()))) . '.</p>'
-            . $this->host->scheduleHelp();
+            . $this->host->scheduleHelp()
+            . $this->updateSection();
+    }
+
+    private function updateNotice(): string
+    {
+        $release = $this->engine->updates->available();
+        if ($release === null) {
+            return '';
+        }
+
+        return '<div class="go-update"><p><strong>Game Offers ' . Format::html($release->version) . ' is available.</strong> You have '
+            . Format::html($this->engine->updates->installed)
+            . '. <a href="' . Format::link($release->notesUrl()) . '" target="_blank" rel="noopener">See what changed</a></p>'
+            . ($release->runsHere()
+                ? $this->host->updateButton($release)
+                : '<p>It needs PHP ' . Format::html($release->php) . ' or newer, and this server runs PHP ' . PHP_VERSION . '. Ask your host to change it first.</p>')
+            . '</div>';
+    }
+
+    private function updateSection(): string
+    {
+        $updates = $this->engine->updates;
+        if (!$updates->isSupported()) {
+            return '';
+        }
+
+        return '<h2>Updates</h2><p>You have version ' . Format::html($updates->installed) . '. Last checked for a newer one: '
+            . ($updates->checkedAt() === 0 ? 'never' : Format::html(Format::time($updates->checkedAt(), $this->host->timezone()))) . '.</p>'
+            . '<form method="post" action="' . $this->url() . '">' . $this->host->tokenField()
+            . '<p><button class="button btn btn-secondary" name="go_action" value="check_updates">Check for updates now</button></p></form>'
+            . $this->host->updateHelp();
     }
 
     private function affiliateForm(): string

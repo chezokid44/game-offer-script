@@ -40,7 +40,7 @@ jobs:
         if: steps.build.outputs.version
         with:
           name: zips
-          path: dist/*.zip
+          path: dist/
           if-no-files-found: error
 
   release:
@@ -72,7 +72,7 @@ jobs:
             echo "Install the zip for your version, not the \"Source code\" files."
           } > notes.md
 
-          gh release create "v$VERSION" dist/*.zip \
+          gh release create "v$VERSION" dist/*.zip dist/updates.json dist/joomla-update.xml \
             --target "$GITHUB_SHA" \
             --title "Game Offers $VERSION" \
             --notes-file notes.md \

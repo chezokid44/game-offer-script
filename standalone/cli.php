@@ -59,6 +59,16 @@ try {
                 }
             }
             break;
+        case 'update':
+            $engine->updates->refresh();
+            $release = $engine->updates->available();
+            if ($release === null) {
+                echo "You have the latest version.\n";
+                break;
+            }
+            (new Updater($app))->install($release);
+            echo "Updated to version $release->version.\n";
+            break;
         case 'reset-password':
             $password = bin2hex(random_bytes(8));
             $app->setPassword($password);
@@ -70,6 +80,7 @@ try {
                 php cli.php add <link> [<link>]  Track a game by its Steam link, GOG link or both
                 php cli.php check                Check every price now
                 php cli.php offers               List current offers
+                php cli.php update               Install the newest version
                 php cli.php reset-password       Set a new random admin password
 
                 TEXT;
