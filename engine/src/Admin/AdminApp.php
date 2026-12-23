@@ -42,11 +42,15 @@ final class AdminApp
                         throw new UserError('Type a game name, or paste a Steam or GOG link.');
                     }
 
-                    return new AdminResponse('', true, ['go_view' => 'add', 'go_q' => $query]);
+                    return new AdminResponse('', true, ['go_view' => 'add', 'go_q' => $query] + self::suggestion($post));
                 case 'add':
-                    $back = ['go_view' => 'add', 'go_q' => self::text($post, 'go_q')];
+                    $back = ['go_view' => 'add', 'go_q' => self::text($post, 'go_q')] + self::suggestion($post);
 
                     return $this->add($post);
+                case 'reject':
+                    $this->engine->suggestions->delete($id);
+
+                    return new AdminResponse('Suggestion rejected.', true, ['go_view' => 'suggestions']);
                 case 'save':
                     $back = ['go_view' => 'edit', 'go_id' => $id];
 
@@ -104,19 +108,30 @@ final class AdminApp
         $view = self::text($query, 'go_view');
         $id = (int) self::text($query, 'go_id');
         $body = match ($view) {
-            'add' => $this->addPage(self::text($query, 'go_q')),
+            'add' => $this->addPage(self::text($query, 'go_q'), self::suggestion($query)),
+            'suggestions' => $this->suggestionsPage(),
             'edit' => $this->editPage($id),
             'delete' => $this->deletePage($id),
             'settings' => $this->settingsPage(),
             default => $this->gamesPage(),
         };
         $tabs = '';
-        foreach (['' => 'Games', 'settings' => 'Settings'] as $key => $label) {
-            $current = ($view === 'settings') === ($key === 'settings');
+        $waiting = $this->engine->suggestions->count();
+        $labels = [
+            '' => 'Games',
+            'suggestions' => 'Suggestions' . ($waiting === 0 ? '' : " ($waiting)"),
+            'settings' => 'Settings',
+        ];
+        $tab = match (true) {
+            $view === 'add' && self::suggestion($query) !== [] => 'suggestions',
+            isset($labels[$view]) => $view,
+            default => '',
+        };
+        foreach ($labels as $key => $label) {
             $tabs .= sprintf(
                 '<a href="%s"%s>%s</a>',
                 $this->url($key === '' ? [] : ['go_view' => $key]),
-                $current ? ' aria-current="page"' : '',
+                $key === $tab ? ' aria-current="page"' : '',
                 $label,
             );
         }
@@ -138,12 +153,17 @@ final class AdminApp
                 ?? throw new UserError("That game could not be found at {$store->label()}.");
         }
         $id = $this->engine->games->add(self::text($post, 'go_title'), $products);
+        $suggestion = self::suggestion($post);
+        if ($suggestion !== []) {
+            $this->engine->suggestions->delete($suggestion['go_suggestion']);
+        }
         $game = $this->engine->games->find($id);
         $result = $this->engine->checker->checkGame($id);
 
         return new AdminResponse(
             "\"{$game['title']}\" added. " . $result->summary(),
             !$result->busy && $result->errors === [],
+            $suggestion !== [] && $this->engine->suggestions->count() > 0 ? ['go_view' => 'suggestions'] : [],
         );
     }
 
@@ -184,7 +204,8 @@ final class AdminApp
         $interval = self::text($post, 'go_interval');
         $minimum = self::text($post, 'go_minimum');
         $sort = self::text($post, 'go_sort');
-        if (!Region::isValid($country) || !isset(Settings::INTERVALS[$interval], Settings::SORTS[$sort])) {
+        $layout = self::text($post, 'go_layout');
+        if (!Region::isValid($country) || !isset(Settings::INTERVALS[$interval], Settings::SORTS[$sort], Settings::LAYOUTS[$layout])) {
             throw new UserError('Choose one of the options listed.');
         }
         if (!ctype_digit($minimum) || (int) $minimum < 1 || (int) $minimum > 100) {
@@ -196,6 +217,8 @@ final class AdminApp
         $settings->set('interval_hours', $interval);
         $settings->set('min_discount', (string) (int) $minimum);
         $settings->set('sort', $sort);
+        $settings->set('layout', $layout);
+        $settings->set('suggestions', self::text($post, 'go_suggestions') === '1' ? '1' : '0');
         if (!$moved) {
             return new AdminResponse('Settings saved.', true, ['go_view' => 'settings']);
         }
@@ -306,8 +329,38 @@ final class AdminApp
         return $html;
     }
 
-    private function addPage(string $query): string
+    private function suggestionsPage(): string
     {
+        $html = '<h2>Suggestions from visitors</h2>';
+        if (!$this->engine->suggestions->isOpen()) {
+            $html .= '<p>Visitors cannot suggest games at the moment. You can turn this on in <a href="'
+                . $this->url(['go_view' => 'settings']) . '">Settings</a>.</p>';
+        }
+        $rows = '';
+        foreach ($this->engine->suggestions->all() as $suggestion) {
+            $text = Format::html($suggestion['text']);
+            $review = $this->url(['go_view' => 'add', 'go_q' => $suggestion['text'], 'go_suggestion' => $suggestion['id']]);
+            $rows .= "<tr><td><strong class=\"go-suggested\">$text</strong><small>Suggested "
+                . Format::html(Format::time($suggestion['created_at'], $this->host->timezone())) . '</small></td><td>'
+                . '<form method="post" action="' . $this->url() . '" class="go-actions">' . $this->host->tokenField()
+                . '<input type="hidden" name="go_id" value="' . $suggestion['id'] . '">'
+                . "<a class=\"button button-small button-primary btn btn-sm btn-primary\" href=\"$review\" aria-label=\"Review $text\">Review</a>"
+                . "<button class=\"button button-small btn btn-sm btn-secondary\" name=\"go_action\" value=\"reject\" aria-label=\"Reject $text\">Reject</button>"
+                . '</form></td></tr>';
+        }
+        if ($rows === '') {
+            return $html . '<p>No suggestions are waiting.</p>';
+        }
+
+        return $html . '<p>Nothing here is shown to visitors. Choose Review to find the game at each store and approve it.</p>'
+            . '<table class="go-table"><thead><tr><th scope="col">Suggestion</th><th scope="col">Actions</th></tr></thead>'
+            . "<tbody>$rows</tbody></table>";
+    }
+
+    /** @param array<string, int> $suggestion the visitor's suggestion being reviewed, as a form field, if any */
+    private function addPage(string $query, array $suggestion): string
+    {
+        $hidden = $suggestion === [] ? '' : '<input type="hidden" name="go_suggestion" value="' . $suggestion['go_suggestion'] . '">';
         $country = $this->engine->settings->country();
         $linked = null;
         $error = '';
@@ -322,11 +375,11 @@ final class AdminApp
             } catch (StoreException $e) {
                 $error = $store->label() . ': ' . $e->getMessage();
             }
-            $term = $linked === null ? '' : self::searchTerm($linked->title);
+            $term = $linked === null ? '' : Format::searchTerm($linked->title);
         }
 
-        $html = '<h2>Add a game</h2>'
-            . '<form method="post" action="' . $this->url() . '" class="go-search">' . $this->host->tokenField()
+        $html = ($suggestion === [] ? '<h2>Add a game</h2>' : '<h2>Review a suggestion</h2>')
+            . '<form method="post" action="' . $this->url() . '" class="go-search">' . $this->host->tokenField() . $hidden
             . '<label for="go-q">Search</label><input type="text" id="go-q" name="go_q" maxlength="300" required value="' . Format::html($query) . '">'
             . '<button class="button btn btn-secondary" name="go_action" value="search">Search again</button></form>';
         if ($error !== '') {
@@ -352,13 +405,14 @@ final class AdminApp
             $columns .= $this->matches($store, $products, $linked->title ?? $term, $problem);
         }
 
-        return $html . '<form method="post" action="' . $this->url() . '">' . $this->host->tokenField()
+        return $html . '<form method="post" action="' . $this->url() . '">' . $this->host->tokenField() . $hidden
             . '<input type="hidden" name="go_q" value="' . Format::html($query) . '">'
             . '<p>Pick the right match at each store. Titles can differ, so check the edition.</p>'
             . "<div class=\"go-matches\">$columns</div>"
             . ($found ? '<p class="go-field"><label for="go-title">Title to show (optional)</label>'
                 . '<input type="text" id="go-title" name="go_title" maxlength="255" placeholder="Uses the store\'s title if left empty"></p>'
-                . '<p><button class="button button-primary btn btn-primary" name="go_action" value="add">Add game</button></p>' : '')
+                . '<p><button class="button button-primary btn btn-primary" name="go_action" value="add">'
+                . ($suggestion === [] ? 'Add game' : 'Approve and add') . '</button></p>' : '')
             . '</form>';
     }
 
@@ -374,7 +428,7 @@ final class AdminApp
         // Preselect only an exact title match; anything else is for the admin to decide.
         $selected = '';
         foreach ($products as $product) {
-            if (self::searchTerm($product->title) === self::searchTerm($title)) {
+            if (Format::searchTerm($product->title) === Format::searchTerm($title)) {
                 $selected = $product->id;
                 break;
             }
@@ -449,6 +503,9 @@ final class AdminApp
             . self::select('Check prices', 'go_interval', Settings::INTERVALS, $settings->intervalHours())
             . self::field('Minimum discount (%)', 'go_minimum', (string) $settings->minDiscount(), 'required inputmode="numeric" maxlength="3"', 'Smaller discounts are not shown as offers.')
             . self::select('Sort offers by', 'go_sort', Settings::SORTS, $settings->sort())
+            . self::select('Show offers as', 'go_layout', Settings::LAYOUTS, $settings->layout())
+            . '<p><label><input type="checkbox" name="go_suggestions" value="1"' . ($this->engine->suggestions->isOpen() ? ' checked' : '')
+            . '> Let visitors suggest games</label><small>Suggestions wait for your approval before anything is shown.</small></p>'
             . '<p><button class="button button-primary btn btn-primary" name="go_action" value="settings">Save settings</button></p></form>'
             . $this->affiliateForm()
             . '<h2>Automatic checks</h2><p>Last run: '
@@ -546,19 +603,24 @@ final class AdminApp
         return $html . '</select>' . ($help === '' ? '' : "<small>$help</small>") . '</p>';
     }
 
+    /**
+     * The visitor's suggestion that an add form or page is for, ready to pass on in a link.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, int>
+     */
+    private static function suggestion(array $input): array
+    {
+        $id = (int) self::text($input, 'go_suggestion');
+
+        return $id > 0 ? ['go_suggestion' => $id] : [];
+    }
+
     /** @param array<string, mixed> $input */
     private static function text(array $input, string $name): string
     {
         $value = $input[$name] ?? '';
 
         return is_scalar($value) ? trim((string) $value) : '';
-    }
-
-    /** Lower case, without trademark signs, dashes and other punctuation that differ between stores. */
-    private static function searchTerm(string $title): string
-    {
-        $title = preg_replace(['/[™®©\'’]/u', '/[^\p{L}\p{N}]+/u'], ['', ' '], $title) ?? $title;
-
-        return mb_strtolower(trim($title));
     }
 }

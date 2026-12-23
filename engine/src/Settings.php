@@ -8,6 +8,7 @@ final class Settings
 {
     public const INTERVALS = [1 => 'Every hour', 3 => 'Every 3 hours', 6 => 'Every 6 hours', 12 => 'Every 12 hours'];
     public const SORTS = ['discount' => 'Biggest discount', 'price' => 'Lowest price', 'name' => 'Name'];
+    public const LAYOUTS = ['cards' => 'Cards', 'list' => 'List'];
 
     /** Row holding the check lock. Schema creates it. */
     public const LOCK = 'check_lock';
@@ -17,6 +18,8 @@ final class Settings
         'interval_hours' => '6',
         'min_discount' => '1',
         'sort' => 'discount',
+        'layout' => 'cards',
+        'suggestions' => '1',
     ];
 
     /** @var array<string, string>|null */
@@ -67,6 +70,11 @@ final class Settings
     public function sort(): string
     {
         return $this->get('sort');
+    }
+
+    public function layout(): string
+    {
+        return $this->get('layout');
     }
 
     /** Take the check lock for $seconds. Returns a token for unlock(), or null when it is held. */

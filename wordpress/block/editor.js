@@ -30,7 +30,7 @@
 						[ 'price', 'Lowest price' ],
 						[ 'name', 'Name' ],
 					] ),
-					select( 'Layout', 'layout', [ [ 'cards', 'Cards' ], [ 'list', 'List' ] ] ),
+					select( 'Layout', 'layout', [ [ '', 'Use the site setting' ], [ 'cards', 'Cards' ], [ 'list', 'List' ] ] ),
 					el( RangeControl, {
 						label: 'Most games to show (0 for all)',
 						value: attributes.limit,

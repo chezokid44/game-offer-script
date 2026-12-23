@@ -32,6 +32,14 @@ final class Format
         return htmlspecialchars((string) $text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
+    /** Lower case, without trademark signs, dashes and other punctuation that differ between stores. */
+    public static function searchTerm(string $title): string
+    {
+        $title = preg_replace(['/[™®©\'’]/u', '/[^\p{L}\p{N}]+/u'], ['', ' '], $title) ?? $title;
+
+        return mb_strtolower(trim($title));
+    }
+
     /** Escape a link, dropping anything that is not https. */
     public static function link(string $url): string
     {

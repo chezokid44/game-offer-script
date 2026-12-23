@@ -16,7 +16,7 @@ final class Plugin
     public const PAGE = 'game-offers';
     private const CRON = 'game_offers_check';
     private const CAPABILITY = 'manage_options';
-    private const DEFAULTS = ['store' => '', 'sort' => '', 'limit' => 0, 'layout' => 'cards', 'filters' => true];
+    private const DEFAULTS = ['store' => '', 'sort' => '', 'limit' => 0, 'layout' => '', 'filters' => true];
 
     private static string $file;
     private static ?Engine $engine = null;
@@ -31,6 +31,7 @@ final class Plugin
         ]);
         add_action(self::CRON, static fn () => self::engine()->checker->checkDue(20));
         add_action('init', self::init(...));
+        add_action('template_redirect', self::suggest(...));
         add_action('admin_menu', self::menu(...));
         // WordPress asks this, named after the host in the plugin's Update URI, whenever it checks for updates.
         add_filter('update_plugins_github.com', self::update(...), 10, 3);
@@ -150,6 +151,19 @@ final class Plugin
         wp_enqueue_style('game-offers');
 
         return (new OffersView(self::engine(), wp_timezone()))->render($attributes + self::DEFAULTS, wp_unslash($_GET));
+    }
+
+    /** Takes a suggestion sent from any page that shows the offers. */
+    private static function suggest(): void
+    {
+        if (!isset($_POST['go_suggest'])) {
+            return;
+        }
+        $outcome = self::engine()->suggestions->submit(wp_unslash($_POST), (string) ($_SERVER['REMOTE_ADDR'] ?? ''));
+        if ($outcome !== null) {
+            wp_safe_redirect(add_query_arg('go_suggested', $outcome) . '#go-suggest', 303);
+            exit;
+        }
     }
 
     private static function menu(): void
