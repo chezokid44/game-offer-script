@@ -16,6 +16,7 @@ final class Engine
     public readonly PriceChecker $checker;
     public readonly Offers $offers;
     public readonly AffiliateLinks $affiliates;
+    public readonly Suggestions $suggestions;
     public readonly Updates $updates;
     /** @var array<string, Store> */
     public readonly array $stores;
@@ -32,6 +33,7 @@ final class Engine
         $this->checker = new PriceChecker($this->games, $this->settings, $this->stores, $pauseMs);
         $this->offers = new Offers($this->games, $this->settings);
         $this->affiliates = new AffiliateLinks($this->settings);
+        $this->suggestions = new Suggestions($db, $this->settings, $this->games);
         $this->updates = new Updates($this->settings, $http, $version);
     }
 }

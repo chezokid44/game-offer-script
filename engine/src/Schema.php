@@ -7,10 +7,10 @@ namespace GameOffers\Engine;
 final class Schema
 {
     /** Raise this, and add a step to install(), whenever the tables change. */
-    public const VERSION = 1;
+    public const VERSION = 2;
 
     /** Table names without the site prefix. */
-    public const TABLES = ['go_games', 'go_listings', 'go_prices', 'go_settings'];
+    public const TABLES = ['go_games', 'go_listings', 'go_prices', 'go_settings', 'go_suggestions'];
 
     /** Create anything that is missing. Safe to run again. */
     public static function install(Database $db): void
@@ -64,6 +64,14 @@ final class Schema
         $db->execute("CREATE TABLE IF NOT EXISTS {$p}go_settings (
             name VARCHAR(100) NOT NULL PRIMARY KEY,
             value TEXT NOT NULL
+        )$end");
+
+        // Sent by visitors, waiting for the admin. visitor is a salted hash of the IP address.
+        $db->execute("CREATE TABLE IF NOT EXISTS {$p}go_suggestions (
+            id $id,
+            text VARCHAR(255) NOT NULL,
+            visitor VARCHAR(64) NOT NULL,
+            created_at BIGINT NOT NULL
         )$end");
 
         $settings = new Settings($db);

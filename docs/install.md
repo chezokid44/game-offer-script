@@ -43,6 +43,7 @@ Needs WordPress 7.0 or newer.
    `[game_offers store="steam" sort="price" limit="6" layout="list" filters="no"]`
 
    Every option can be left out. `sort` is `discount`, `price` or `name`; `layout` is `cards` or `list`.
+   Without them, the choices in **Settings** are used.
 
 WordPress only runs scheduled work when someone visits. For a quiet site, **Settings**
 shows a cron job to add.
@@ -72,6 +73,21 @@ and prices.
 These versions cannot update themselves. Install the newest zip by hand once: upload the
 files over the old ones (standalone, keeping `data`), or install the zip over the current
 version (WordPress and Joomla). After that, updates work as described above.
+
+## Cards or a list
+
+Choose how the offers look with **Show offers as** in **Settings**. A WordPress block,
+shortcode or Joomla module can have its own choice, which is then used instead.
+
+## Suggestions from visitors
+
+Under the offers, visitors can suggest a game by name or by its Steam or GOG link.
+Suggestions wait in the **Suggestions** tab of the admin and are not shown to anyone else.
+Choose **Review** to pick the right match at each store, then **Approve and add**. Choose
+**Reject** to remove one. An approved game appears on the page once it is on offer.
+
+One visitor can send 5 suggestions an hour, and up to 200 can wait at a time. To turn the
+form off, untick **Let visitors suggest games** in **Settings**.
 
 ## Affiliate links
 

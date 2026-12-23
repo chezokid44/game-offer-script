@@ -28,3 +28,10 @@
 .go-checked, .go-affiliate { margin: 1rem 0 0; font-size: .85rem; opacity: .8; }
 .go-affiliate { margin-top: .25rem; }
 .go-empty { padding: 2rem 1rem; border: 1px solid var(--go-line); border-radius: 6px; text-align: center; }
+.go-suggest { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem; margin: 1.5rem 0 0; padding-top: 1.25rem; border-top: 1px solid var(--go-line); }
+.go-suggest label:not([hidden]) { flex: 1 1 240px; max-width: 480px; }
+.go-suggest label span { display: block; margin-bottom: .25rem; font-weight: 600; }
+.go-suggest input { width: 100%; box-sizing: border-box; padding: .5rem .6rem; border: 1px solid #8c8f94; border-radius: 4px; background: #fff; color: #1d2327; font: inherit; }
+.go-suggest button { padding: .5rem .9rem; border: 1px solid currentColor; border-radius: 4px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.go-suggest button:hover { background: var(--go-soft); }
+.go-offers .go-suggest-message { box-sizing: border-box; flex: 1 0 100%; margin: 0; padding: .6rem .8rem; border-left: 4px solid currentColor; background: var(--go-soft); }

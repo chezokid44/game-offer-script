@@ -6,6 +6,7 @@ defined('_JEXEC') or die;
 
 use GameOffers\Component\Gameoffers\Administrator\Engine\JoomlaDatabase;
 use GameOffers\Engine\Schema;
+use GameOffers\Engine\Settings;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Installer\InstallerAdapter;
 use Joomla\Database\DatabaseInterface;
@@ -22,6 +23,15 @@ class com_gameoffersInstallerScript
         require_once "$root/engine/autoload.php";
         // Joomla does not know the component's namespace until the next page load.
         require_once "$root/src/Engine/JoomlaDatabase.php";
-        Schema::install(new JoomlaDatabase(Factory::getContainer()->get(DatabaseInterface::class)));
+        $db = Factory::getContainer()->get(DatabaseInterface::class);
+        $offers = new JoomlaDatabase($db);
+        if ($type === 'update' && (new Settings($offers))->get('schema_version') === '1') {
+            // Modules saved "cards" even when nobody chose it. Let them follow the new setting, which starts as cards.
+            $db->setQuery(
+                'UPDATE #__modules SET params = REPLACE(params, ' . $db->quote('"layout_style":"cards"') . ', ' . $db->quote('"layout_style":""')
+                . ') WHERE module = ' . $db->quote('mod_gameoffers')
+            )->execute();
+        }
+        Schema::install($offers);
     }
 }

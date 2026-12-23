@@ -216,7 +216,7 @@ final class EngineTest extends TestCase
 
         $this->engine->settings->set('country', 'GB');
         $response = $this->admin()->submit([
-            'go_action' => 'settings', 'go_country' => 'DE', 'go_interval' => '6', 'go_minimum' => '1', 'go_sort' => 'name',
+            'go_action' => 'settings', 'go_country' => 'DE', 'go_interval' => '6', 'go_minimum' => '1', 'go_sort' => 'name', 'go_layout' => 'list',
         ]);
         self::assertTrue($response->ok);
         self::assertSame('EUR', $this->engine->offers->current()[0]['offers'][0]['currency']);
@@ -339,6 +339,85 @@ final class EngineTest extends TestCase
         self::assertStringNotContainsString('<img src=x', $html);
         self::assertStringNotContainsString('javascript:', $html);
         self::assertStringContainsString('&lt;script&gt;x', $public);
+    }
+
+    public function testSuggestionsWaitForTheAdminBeforeTheyAreTracked(): void
+    {
+        $this->http->steam = ['10' => [1000, 500], '12' => [1000, 500]];
+        $page = fn (array $query = []): string => (new OffersView($this->engine, new DateTimeZone('UTC')))->render([], $query);
+        $suggest = fn (mixed $text, string $from = '1.1.1.1'): ?string => $this->engine->suggestions->submit(['go_suggest' => $text], $from);
+        $admin = $this->admin();
+        self::assertStringContainsString('name="go_suggest"', $page());
+        self::assertStringContainsString('look at your suggestion', $page(['go_suggested' => 'thanks']));
+        self::assertStringNotContainsString('go_suggested', $page(['go_suggested' => 'thanks']));
+
+        self::assertNull($this->engine->suggestions->submit([], '1.1.1.1'));
+        self::assertNull($suggest(['x']));
+        self::assertSame('empty', $suggest(' !! '));
+        self::assertSame('thanks', $suggest("Game  One\n"));
+        self::assertSame('thanks', $suggest('game™ one'), 'the same game is only listed once');
+        self::assertSame('thanks', $suggest("<script>\xff"));
+        self::assertSame('thanks', $this->engine->suggestions->submit(['go_suggest' => 'Spam', 'go_note' => 'x'], '1.1.1.1'));
+        self::assertSame(['Game One', '<script>?'], array_column($this->engine->suggestions->all(), 'text'));
+        self::assertSame([], $this->engine->games->all());
+        self::assertSame([], $this->http->requests, 'visitors cannot make the site call the stores');
+        self::assertStringNotContainsString('Game One', $page());
+
+        $list = $admin->page(['go_view' => 'suggestions']);
+        self::assertStringContainsString('Suggestions (2)', $list);
+        self::assertStringNotContainsString('<script', $list);
+        [$first, $second] = array_column($this->engine->suggestions->all(), 'id');
+
+        $form = ['go_q' => 'Game One', 'go_suggestion' => (string) $first];
+        self::assertStringContainsString("name=\"go_suggestion\" value=\"$first\"", $admin->page(['go_view' => 'add'] + $form));
+        self::assertSame($first, $admin->submit(['go_action' => 'search'] + $form)->params['go_suggestion']);
+        $failed = $admin->submit(['go_action' => 'add'] + $form);
+        self::assertSame([false, $first], [$failed->ok, $failed->params['go_suggestion']]);
+        self::assertSame(2, $this->engine->suggestions->count(), 'a failed approval keeps the suggestion');
+
+        self::assertTrue($admin->submit(['go_action' => 'add', 'go_steam' => '10', 'go_title' => 'Game One'] + $form)->ok);
+        self::assertStringContainsString('Game One', $page());
+        self::assertSame('tracked', $suggest('Game One'));
+        self::assertTrue($admin->submit(['go_action' => 'reject', 'go_id' => (string) $second])->ok);
+        self::assertSame(0, $this->engine->suggestions->count());
+        self::assertCount(1, $this->engine->games->all());
+    }
+
+    public function testSuggestionsAreLimitedAndCanBeTurnedOff(): void
+    {
+        $suggest = fn (string $text, string $from): ?string => $this->engine->suggestions->submit(['go_suggest' => $text], $from);
+        for ($i = 1; $i <= 5; $i++) {
+            self::assertSame('thanks', $suggest("Game $i", '1.1.1.1'));
+        }
+        self::assertSame('busy', $suggest('Game 6', '1.1.1.1'));
+        self::assertSame('thanks', $suggest('Game 6', '2.2.2.2'));
+        $this->db->execute('UPDATE test_go_suggestions SET created_at = created_at - 3601');
+        self::assertSame('thanks', $suggest('Game 7', '1.1.1.1'));
+        for ($i = 8; $i <= 200; $i++) {
+            $suggest("Game $i", "3.3.3.$i");
+        }
+        self::assertSame('busy', $suggest('Game 201', '4.4.4.4'));
+
+        $save = ['go_action' => 'settings', 'go_country' => 'GB', 'go_interval' => '6', 'go_minimum' => '1', 'go_sort' => 'name', 'go_layout' => 'list'];
+        self::assertTrue($this->admin()->submit($save)->ok);
+        self::assertNull($suggest('Other', '5.5.5.5'));
+        self::assertStringNotContainsString('go_suggest', (new OffersView($this->engine, new DateTimeZone('UTC')))->render([], []));
+        self::assertTrue($this->admin()->submit(['go_suggestions' => '1'] + $save)->ok);
+        self::assertTrue($this->engine->suggestions->isOpen());
+    }
+
+    public function testLayoutSettingAppliesUnlessThePlacementHasItsOwn(): void
+    {
+        $this->http->steam = ['1' => [1000, 500]];
+        $this->add(['steam' => '1']);
+        $this->engine->checker->checkAll(10);
+        $page = fn (array $options = []): string => (new OffersView($this->engine, new DateTimeZone('UTC')))->render($options, []);
+        self::assertStringContainsString('go-games go-cards', $page());
+        $save = ['go_action' => 'settings', 'go_country' => 'GB', 'go_interval' => '6', 'go_minimum' => '1', 'go_sort' => 'name'];
+        self::assertFalse($this->admin()->submit(['go_layout' => 'x'] + $save)->ok);
+        self::assertTrue($this->admin()->submit(['go_layout' => 'list'] + $save)->ok);
+        self::assertStringContainsString('go-games go-list', $page(['layout' => '']));
+        self::assertStringContainsString('go-games go-cards', $page(['layout' => 'cards']));
     }
 
     /** @param array<string, string> $ids by store */

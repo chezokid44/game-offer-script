@@ -28,7 +28,8 @@
 					<option value="price">MOD_GAMEOFFERS_SORT_PRICE</option>
 					<option value="name">MOD_GAMEOFFERS_SORT_NAME</option>
 				</field>
-				<field name="layout_style" type="list" label="MOD_GAMEOFFERS_LAYOUT" default="cards">
+				<field name="layout_style" type="list" label="MOD_GAMEOFFERS_LAYOUT" default="">
+					<option value="">MOD_GAMEOFFERS_LAYOUT_DEFAULT</option>
 					<option value="cards">MOD_GAMEOFFERS_CARDS</option>
 					<option value="list">MOD_GAMEOFFERS_LIST</option>
 				</field>

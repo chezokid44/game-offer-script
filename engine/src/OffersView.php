@@ -7,8 +7,6 @@ namespace GameOffers\Engine;
 /** Draws the public list of offers. */
 final class OffersView
 {
-    public const LAYOUTS = ['cards' => 'Cards', 'list' => 'List'];
-
     public function __construct(private readonly Engine $engine, private readonly \DateTimeZone $zone)
     {
     }
@@ -22,7 +20,10 @@ final class OffersView
         $store = (string) ($options['store'] ?? '');
         $sort = (string) ($options['sort'] ?? '');
         $limit = max(0, (int) ($options['limit'] ?? 0));
-        $layout = ($options['layout'] ?? '') === 'list' ? 'list' : 'cards';
+        $layout = (string) ($options['layout'] ?? '');
+        if (!isset(Settings::LAYOUTS[$layout])) {
+            $layout = $this->engine->settings->layout();
+        }
         $filters = (bool) ($options['filters'] ?? true);
 
         if (!isset($this->engine->stores[$store])) {
@@ -43,6 +44,10 @@ final class OffersView
             $sort = $this->engine->settings->sort();
         }
 
+        // Shown once, so do not carry it into the filter links.
+        $outcome = $query['go_suggested'] ?? '';
+        unset($query['go_suggested']);
+
         $games = $this->engine->offers->current($store, $sort);
         if ($limit > 0) {
             $games = array_slice($games, 0, $limit);
@@ -59,7 +64,24 @@ final class OffersView
             $html .= "<ul class=\"go-games go-$layout\">" . implode('', array_map($this->game(...), $games)) . '</ul>';
         }
 
-        return $html . $this->checkedAt($games) . $this->disclosure($games) . '</div>';
+        return $html . $this->checkedAt($games) . $this->disclosure($games)
+            . $this->suggestForm(is_string($outcome) ? $outcome : '') . '</div>';
+    }
+
+    /** Posts to the page it is on. Each platform passes that to Suggestions::submit() and redirects back. */
+    private function suggestForm(string $outcome): string
+    {
+        if (!$this->engine->suggestions->isOpen()) {
+            return '';
+        }
+        $message = Suggestions::MESSAGES[$outcome] ?? '';
+
+        return '<form method="post" class="go-suggest" id="go-suggest">'
+            . ($message === '' ? '' : '<p class="go-suggest-message" role="status">' . Format::html($message) . '</p>')
+            . '<label><span>Suggest a game for us to track</span>'
+            . '<input type="text" name="go_suggest" maxlength="255" required placeholder="Game name, or a Steam or GOG link"></label>'
+            . '<label hidden>Leave this empty <input type="text" name="go_note" tabindex="-1" autocomplete="off"></label>'
+            . '<button>Send suggestion</button></form>';
     }
 
     /**
