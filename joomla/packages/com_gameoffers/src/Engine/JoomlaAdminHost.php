@@ -10,7 +10,9 @@ use GameOffers\Engine\Admin\AdminHost;
 use GameOffers\Engine\Release;
 use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
+use Joomla\CMS\Updater\Updater;
 use Joomla\CMS\Uri\Uri;
+use Joomla\Database\DatabaseInterface;
 
 final class JoomlaAdminHost implements AdminHost
 {
@@ -55,21 +57,47 @@ final class JoomlaAdminHost implements AdminHost
     {
     }
 
-    /** Joomla installs it. This makes Joomla look for updates again, then opens its list. */
+    /** Sends the same request as ticking Game Offers in Joomla's list of updates and choosing Update there. */
     public function updateButton(Release $release): string
     {
         if (!Factory::getApplication()->getIdentity()->authorise('core.manage', 'com_installer')) {
             return '<p>Someone who can install extensions on this site needs to install it.</p>';
         }
 
-        return '<form method="post" action="' . htmlspecialchars(Uri::base() . 'index.php?option=com_installer') . '">' . $this->tokenField()
-            . '<button class="btn btn-primary" name="task" value="update.find">Open Joomla updates</button></form>';
+        $form = '<form method="post" action="' . htmlspecialchars(Uri::base() . 'index.php?option=com_installer') . '">' . $this->tokenField();
+        $id = $this->joomlaUpdateId($release->version);
+        if ($id === 0) {
+            // Joomla could not read our list of releases. Its own page says why.
+            return $form . '<button class="btn btn-primary" name="task" value="update.find">Open Joomla updates</button></form>'
+                . '<p>There, tick Game Offers and choose Update.</p>';
+        }
+
+        return $form . "<input type=\"hidden\" name=\"cid[]\" value=\"$id\">"
+            . '<button class="btn btn-primary" name="task" value="update.update">Update now</button></form>';
+    }
+
+    /** Joomla's own record of this update, which it needs to install it. Returns 0 if there is none. */
+    private function joomlaUpdateId(string $version): int
+    {
+        $db = Factory::getContainer()->get(DatabaseInterface::class);
+        $extension = (int) $db->setQuery(
+            'SELECT extension_id FROM #__extensions WHERE type = ' . $db->quote('package') . ' AND element = ' . $db->quote('pkg_gameoffers')
+        )->loadResult();
+        $query = "SELECT update_id FROM #__updates WHERE extension_id = $extension AND version = " . $db->quote($version);
+        $id = (int) $db->setQuery($query)->loadResult();
+        if ($id === 0 && $extension !== 0) {
+            // Joomla looks by itself only now and then. The limit stops a failing check from slowing every page.
+            Updater::getInstance()->findUpdates([$extension], 300);
+            $id = (int) $db->setQuery($query)->loadResult();
+        }
+
+        return $id;
     }
 
     public function updateHelp(): string
     {
         $updates = htmlspecialchars(Uri::base() . 'index.php?option=com_installer&view=update');
 
-        return "<p>New versions also appear under <a href=\"$updates\">System, Update, Extensions</a>. Tick Game Offers there and choose Update.</p>";
+        return "<p>New versions also appear under <a href=\"$updates\">System, Update, Extensions</a>. Joomla does not install them by itself: choose <strong>Update now</strong> here, or tick Game Offers there and choose Update.</p>";
     }
 }
