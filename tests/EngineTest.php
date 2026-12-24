@@ -346,10 +346,12 @@ final class EngineTest extends TestCase
     public function testSuggestionsWaitForTheAdminBeforeTheyAreTracked(): void
     {
         $this->http->steam = ['10' => [1000, 500], '12' => [1000, 500]];
-        $page = fn (array $query = []): string => (new OffersView($this->engine, new DateTimeZone('UTC')))->render([], $query);
+        $page = fn (array $query = []): string => $this->publicPage($query);
         $suggest = fn (mixed $text, string $from = '1.1.1.1'): ?string => $this->engine->suggestions->submit(['go_suggest' => $text], $from);
         $admin = $this->admin();
         self::assertStringContainsString('name="go_suggest"', $page());
+        self::assertStringNotContainsString(' open>', $page());
+        self::assertStringContainsString(' open>', $page(['go_suggested' => 'thanks']));
         self::assertStringContainsString('look at your suggestion', $page(['go_suggested' => 'thanks']));
         self::assertStringNotContainsString('go_suggested', $page(['go_suggested' => 'thanks']));
 
@@ -403,7 +405,7 @@ final class EngineTest extends TestCase
         $save = ['go_action' => 'settings', 'go_country' => 'GB', 'go_interval' => '6', 'go_minimum' => '1', 'go_sort' => 'name', 'go_layout' => 'list'];
         self::assertTrue($this->admin()->submit($save)->ok);
         self::assertNull($suggest('Other', '5.5.5.5'));
-        self::assertStringNotContainsString('go_suggest', (new OffersView($this->engine, new DateTimeZone('UTC')))->render([], []));
+        self::assertStringNotContainsString('go_suggest', $this->publicPage());
         self::assertTrue($this->admin()->submit(['go_suggestions' => '1'] + $save)->ok);
         self::assertTrue($this->engine->suggestions->isOpen());
     }
@@ -521,6 +523,14 @@ final class EngineTest extends TestCase
         self::assertSame('Test email from Game Offers', $this->mailer->sent[0][1]);
         self::assertStringNotContainsString('could not be sent', $admin->page([]));
         self::assertStringContainsString('[mail fields]', $admin->page(['go_view' => 'email']));
+    }
+
+    /** @param array<string, mixed> $query */
+    private function publicPage(array $query = []): string
+    {
+        $view = new OffersView($this->engine, new DateTimeZone('UTC'));
+
+        return $view->render([], $query) . $view->suggestForm($query);
     }
 
     /** @param array<string, string> $ids by store */

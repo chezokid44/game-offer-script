@@ -13,6 +13,8 @@ use Joomla\CMS\Uri\Uri;
 
 class Dispatcher extends AbstractModuleDispatcher
 {
+    private static bool $suggestForm = false;
+
     protected function getLayoutData()
     {
         $data = parent::getLayoutData();
@@ -23,7 +25,6 @@ class Dispatcher extends AbstractModuleDispatcher
         if ($outcome !== null) {
             $page = clone Uri::getInstance();
             $page->setVar('go_suggested', $outcome);
-            $page->setFragment('go-suggest');
             $this->app->redirect((string) $page, 303);
         }
         $view = new OffersView($engine, EngineFactory::timezone());
@@ -35,6 +36,11 @@ class Dispatcher extends AbstractModuleDispatcher
             'layout' => $params->get('layout_style', ''),
             'filters' => (bool) $params->get('filters', 1),
         ], $_GET);
+        // A page with several modules still gets one button.
+        if (!self::$suggestForm) {
+            self::$suggestForm = true;
+            $data['offers'] .= $view->suggestForm($_GET);
+        }
 
         return $data;
     }
