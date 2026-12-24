@@ -12,6 +12,8 @@ final class FakeHttp implements HttpClient
     public array $steam = [];
     /** @var array<string, array{int, int}> GOG ID => [normal, sale] */
     public array $gog = [];
+    /** @var array<string, list<string>> genres by ID, for both stores */
+    public array $genres = [];
     /** @var array<string, string> GOG slug => ID, in the catalogue */
     public array $catalog = [];
     /** The updates.json of the newest release. */
@@ -38,6 +40,12 @@ final class FakeHttp implements HttpClient
 
         return json_encode(match (true) {
             str_contains($url, 'appdetails') && $query['filters'] === 'basic' => $this->steamDetails($query['appids']),
+            str_contains($url, 'appdetails') && $query['filters'] === 'genres' => [$query['appids'] => ['success' => true, 'data' => [
+                'genres' => array_map(static fn (string $name): array => ['id' => '1', 'description' => $name], $this->genres[$query['appids']] ?? []),
+            ]]],
+            (bool) preg_match('~/v2/games/(\d+)~', $url, $m) => ['_embedded' => [
+                'tags' => array_map(static fn (string $name): array => ['id' => 1, 'name' => $name], $this->genres[$m[1]] ?? []),
+            ]],
             str_contains($url, 'appdetails') => $this->steamPrices(explode(',', $query['appids']), $query['cc']),
             str_contains($url, 'storesearch') => ['items' => [
                 ['type' => 'app', 'id' => 10, 'name' => 'Game™ One', 'tiny_image' => 'https://img.example/10.jpg'],

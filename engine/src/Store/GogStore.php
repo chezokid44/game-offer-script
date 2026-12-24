@@ -93,6 +93,20 @@ final class GogStore implements Store
         );
     }
 
+    public function genres(string $id): array
+    {
+        try {
+            $data = Json::decode($this->http->get("https://api.gog.com/v2/games/$id?locale=en-US"));
+        } catch (StoreException $e) {
+            if ($e->getCode() === 404) {
+                return [];
+            }
+            throw $e;
+        }
+
+        return array_column($data['_embedded']['tags'] ?? [], 'name');
+    }
+
     public function prices(array $ids, string $country): array
     {
         $currency = Region::currency($country);

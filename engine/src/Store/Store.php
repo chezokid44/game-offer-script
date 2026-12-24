@@ -32,6 +32,14 @@ interface Store
      */
     public function find(string $linkOrId, string $country): ?Product;
 
+    /**
+     * The game's genres in English, or none when the store does not know the game.
+     *
+     * @return list<string>
+     * @throws StoreException
+     */
+    public function genres(string $id): array;
+
     /** An example affiliate link for the settings page, or '' when the store has no affiliate programme. */
     public function affiliateExample(): string;
 

@@ -7,6 +7,7 @@ namespace GameOffers\Engine\Admin;
 use GameOffers\Engine\EmailAlerts;
 use GameOffers\Engine\Engine;
 use GameOffers\Engine\Format;
+use GameOffers\Engine\Genres;
 use GameOffers\Engine\Offers;
 use GameOffers\Engine\Product;
 use GameOffers\Engine\Region;
@@ -87,6 +88,8 @@ final class AdminApp
                     $result = $this->engine->checker->checkAll(self::BUDGET);
 
                     return new AdminResponse($result->summary(), !$result->busy && $result->errors === []);
+                case 'fill_genres':
+                    return $this->fillGenres();
                 case 'pause':
                     $this->engine->games->setActive($id, false);
 
@@ -161,6 +164,16 @@ final class AdminApp
                 ?? throw new UserError("That game could not be found at {$store->label()}.");
         }
         $id = $this->engine->games->add(self::text($post, 'go_title'), $products);
+        $genres = self::genres($post);
+        if (trim(implode('', $genres)) !== '') {
+            $this->engine->genres->save($id, $genres);
+        } else {
+            try {
+                $this->engine->genres->fill($id);
+            } catch (StoreException) {
+                // The game is added all the same, and the list offers to fill in what is missing.
+            }
+        }
         $suggestion = self::suggestion($post);
         if ($suggestion !== []) {
             $this->engine->suggestions->delete($suggestion['go_suggestion']);
@@ -197,12 +210,27 @@ final class AdminApp
                 ?? throw new UserError("That game could not be found at {$store->label()}."));
         }
         $this->engine->games->update($id, $title, $cover, $products);
+        $this->engine->genres->save($id, self::genres($post));
         if (array_filter($products) === []) {
             return new AdminResponse('Game saved.');
         }
         $result = $this->engine->checker->checkGame($id);
 
         return new AdminResponse('Game saved. ' . $result->summary(), !$result->busy && $result->errors === []);
+    }
+
+    private function fillGenres(): AdminResponse
+    {
+        ['filled' => $filled, 'left' => $left, 'problem' => $problem] = $this->engine->genres->fillMissing(self::BUDGET);
+        $message = 'Genres added to ' . $filled . ($filled === 1 ? ' game.' : ' games.');
+        if ($problem !== '') {
+            $message .= " $problem";
+        }
+        if ($left > 0) {
+            $message .= " $left still " . ($left === 1 ? 'has' : 'have') . ' none. Try again, or choose Edit to set them yourself.';
+        }
+
+        return new AdminResponse($message, $problem === '');
     }
 
     /** @param array<string, mixed> $post */
@@ -213,11 +241,15 @@ final class AdminApp
         $minimum = self::text($post, 'go_minimum');
         $sort = self::text($post, 'go_sort');
         $layout = self::text($post, 'go_layout');
+        $perPage = self::text($post, 'go_per_page');
         if (!Region::isValid($country) || !isset(Settings::INTERVALS[$interval], Settings::SORTS[$sort], Settings::LAYOUTS[$layout])) {
             throw new UserError('Choose one of the options listed.');
         }
         if (!ctype_digit($minimum) || (int) $minimum < 1 || (int) $minimum > 100) {
             throw new UserError('The minimum discount must be a whole number from 1 to 100.');
+        }
+        if (!ctype_digit($perPage) || (int) $perPage > Settings::MAX_PER_PAGE) {
+            throw new UserError('Cards on each page must be a whole number from 0 to ' . Settings::MAX_PER_PAGE . '.');
         }
         $settings = $this->engine->settings;
         $moved = $country !== $settings->country();
@@ -226,6 +258,7 @@ final class AdminApp
         $settings->set('min_discount', (string) (int) $minimum);
         $settings->set('sort', $sort);
         $settings->set('layout', $layout);
+        $settings->set('per_page', (string) (int) $perPage);
         $settings->set('suggestions', self::text($post, 'go_suggestions') === '1' ? '1' : '0');
         if (!$moved) {
             return new AdminResponse('Settings saved.', true, ['go_view' => 'settings']);
@@ -292,14 +325,18 @@ final class AdminApp
         }
 
         $rows = '';
+        $missing = 0;
         foreach ($games as $game) {
+            $missing += $game['genres'] === [] ? 1 : 0;
             $rows .= $this->gameRow($game);
         }
         $count = count($games);
 
         return $html . '<div class="go-bar"><h2>' . $count . ($count === 1 ? ' game' : ' games') . '</h2>'
             . '<form method="post" action="' . $this->url() . '">' . $this->host->tokenField()
-            . '<button class="button btn btn-secondary" name="go_action" value="check_all">Check all prices now</button></form></div>'
+            . '<button class="button btn btn-secondary" name="go_action" value="check_all">Check all prices now</button>'
+            . ($missing === 0 ? '' : '<button class="button btn btn-secondary" name="go_action" value="fill_genres">Fill in missing genres (' . $missing . ')</button>')
+            . '</form></div>'
             . '<table class="go-table"><thead><tr><th scope="col">Game</th><th scope="col">Prices</th><th scope="col">Actions</th></tr></thead>'
             . "<tbody>$rows</tbody></table>";
     }
@@ -320,6 +357,7 @@ final class AdminApp
         return '<tr' . ($game['active'] ? '' : ' class="go-paused"') . '><td class="go-name">'
             . ($cover === '' ? '' : "<img src=\"$cover\" alt=\"\" loading=\"lazy\" referrerpolicy=\"no-referrer\">")
             . "<strong>$title</strong>" . ($game['active'] ? '' : ' <span class="go-tag">Paused</span>')
+            . '<small>' . Format::html($game['genres'] === [] ? 'No genres' : implode(', ', $game['genres'])) . '</small>'
             . "</td><td><ul class=\"go-listings\">$listings</ul></td><td>"
             . '<form method="post" action="' . $this->url() . '" class="go-actions">' . $this->host->tokenField()
             . '<input type="hidden" name="go_id" value="' . $game['id'] . '">'
@@ -441,6 +479,7 @@ final class AdminApp
             . "<div class=\"go-matches\">$columns</div>"
             . ($found ? '<p class="go-field"><label for="go-title">Title to show (optional)</label>'
                 . '<input type="text" id="go-title" name="go_title" maxlength="255" placeholder="Uses the store\'s title if left empty"></p>'
+                . $this->genreFields([], 'Leave these empty to use the store\'s genres.')
                 . '<p><button class="button button-primary btn btn-primary" name="go_action" value="add">'
                 . ($suggestion === [] ? 'Add game' : 'Approve and add') . '</button></p>' : '')
             . '</form>';
@@ -504,8 +543,27 @@ final class AdminApp
             );
         }
 
-        return $html . '<p><button class="button button-primary btn btn-primary" name="go_action" value="save">Save game</button> '
+        return $html . $this->genreFields($game['genres'], 'Visitors can choose a genre to see only the games in it.')
+            . '<p><button class="button button-primary btn btn-primary" name="go_action" value="save">Save game</button> '
             . '<a href="' . $this->url() . '">Cancel</a></p></form>';
+    }
+
+    /**
+     * Tick boxes for the usual genres and any already in use, and a box to type others in.
+     *
+     * @param list<string> $chosen
+     */
+    private function genreFields(array $chosen, string $help): string
+    {
+        $all = Genres::inUse([['genres' => Genres::COMMON], ...$this->engine->games->all()]);
+        $html = '<fieldset class="go-genres"><legend>Genres</legend>';
+        foreach ($all as $name) {
+            $html .= '<label><input type="checkbox" name="go_genres[]" value="' . Format::html($name) . '"'
+                . (in_array($name, $chosen, true) ? ' checked' : '') . '> ' . Format::html($name) . '</label>';
+        }
+
+        return "$html<small>$help</small></fieldset>"
+            . self::field('Other genres', 'go_genres_other', '', 'maxlength="300"', 'Separate them with commas. Each one becomes a tick box here once you save.');
     }
 
     private function deletePage(int $id): string
@@ -534,6 +592,13 @@ final class AdminApp
             . self::field('Minimum discount (%)', 'go_minimum', (string) $settings->minDiscount(), 'required inputmode="numeric" maxlength="3"', 'Smaller discounts are not shown as offers.')
             . self::select('Sort offers by', 'go_sort', Settings::SORTS, $settings->sort())
             . self::select('Show offers as', 'go_layout', Settings::LAYOUTS, $settings->layout())
+            . self::field(
+                'Cards on each page',
+                'go_per_page',
+                (string) $settings->perPage(),
+                'required inputmode="numeric" maxlength="3"',
+                'Visitors get page links when there are more. Enter 0 to put every card on one page. A list always shows everything.',
+            )
             . '<p><label><input type="checkbox" name="go_suggestions" value="1"' . ($this->engine->suggestions->isOpen() ? ' checked' : '')
             . '> Let visitors suggest games</label><small>Suggestions wait for your approval before anything is shown.</small></p>'
             . '<p><button class="button button-primary btn btn-primary" name="go_action" value="settings">Save settings</button></p></form>'
@@ -679,6 +744,17 @@ final class AdminApp
         $id = (int) self::text($input, 'go_suggestion');
 
         return $id > 0 ? ['go_suggestion' => $id] : [];
+    }
+
+    /**
+     * @param array<string, mixed> $post
+     * @return list<string>
+     */
+    private static function genres(array $post): array
+    {
+        $ticked = $post['go_genres'] ?? [];
+
+        return [...array_values(array_filter(is_array($ticked) ? $ticked : [], is_string(...))), ...explode(',', self::text($post, 'go_genres_other'))];
     }
 
     /** @param array<string, mixed> $input */

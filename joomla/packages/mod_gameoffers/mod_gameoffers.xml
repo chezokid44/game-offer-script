@@ -33,6 +33,7 @@
 					<option value="cards">MOD_GAMEOFFERS_CARDS</option>
 					<option value="list">MOD_GAMEOFFERS_LIST</option>
 				</field>
+				<field name="per_page" type="number" label="MOD_GAMEOFFERS_PER_PAGE" hint="MOD_GAMEOFFERS_LAYOUT_DEFAULT" default="" min="0" max="200" />
 				<field name="limit" type="number" label="MOD_GAMEOFFERS_LIMIT" default="0" min="0" max="200" filter="integer" />
 				<field name="filters" type="radio" label="MOD_GAMEOFFERS_FILTERS" layout="joomla.form.field.radio.switcher" default="1" filter="integer">
 					<option value="0">JNO</option>

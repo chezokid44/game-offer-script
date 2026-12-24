@@ -34,6 +34,7 @@ class Dispatcher extends AbstractModuleDispatcher
             'sort' => $params->get('sort', ''),
             'limit' => $params->get('limit', 0),
             'layout' => $params->get('layout_style', ''),
+            'per_page' => $params->get('per_page', ''),
             'filters' => (bool) $params->get('filters', 1),
         ], $_GET);
         // A page with several modules still gets one button.

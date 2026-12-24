@@ -12,7 +12,7 @@ final class OffersView
     }
 
     /**
-     * @param array<string, mixed> $options store, sort, limit, layout and filters (whether visitors can filter and sort)
+     * @param array<string, mixed> $options store, sort, limit, layout, per_page and filters (whether visitors can filter and sort)
      * @param array<string, mixed> $query the page's query string, unslashed
      */
     public function render(array $options, array $query): string
@@ -24,6 +24,8 @@ final class OffersView
         if (!isset(Settings::LAYOUTS[$layout])) {
             $layout = $this->engine->settings->layout();
         }
+        $perPage = $options['per_page'] ?? '';
+        $perPage = is_numeric($perPage) ? max(0, (int) $perPage) : $this->engine->settings->perPage();
         $filters = (bool) ($options['filters'] ?? true);
 
         if (!isset($this->engine->stores[$store])) {
@@ -44,26 +46,49 @@ final class OffersView
             $sort = $this->engine->settings->sort();
         }
 
+        $genre = '';
+        if ($filters && is_string($query['go_genre'] ?? null)) {
+            foreach (Genres::inUse($this->engine->games->all()) as $name) {
+                if (mb_strtolower($name) === mb_strtolower($query['go_genre'])) {
+                    $genre = $name;
+                }
+            }
+        }
+
         // Shown once, so do not carry it into the filter links.
         unset($query['go_suggested']);
+        $page = is_string($query['go_page'] ?? null) ? (int) $query['go_page'] : 1;
+        // Another filter starts again at the first page.
+        unset($query['go_page']);
 
         $games = $this->engine->offers->current($store, $sort);
+        // Offer only genres that have something to show, and the chosen one so that it stays visible.
+        $genres = Genres::inUse([...$games, ['genres' => $genre === '' ? [] : [$genre]]]);
+        if ($genre !== '') {
+            $games = array_values(array_filter($games, static fn (array $game): bool => in_array($genre, $game['genres'], true)));
+        }
         if ($limit > 0) {
             $games = array_slice($games, 0, $limit);
+        }
+        $pages = $layout === 'cards' && $perPage > 0 ? max(1, (int) ceil(count($games) / $perPage)) : 1;
+        $page = max(1, min($page, $pages));
+        if ($pages > 1) {
+            $games = array_slice($games, ($page - 1) * $perPage, $perPage);
         }
 
         $html = '<div class="go-offers">';
         if ($filters) {
-            $html .= $this->filters($store, $sort, $fixedStore, $query);
+            $html .= $this->filters($store, $sort, $fixedStore, $genres, $genre, $query);
         }
         if ($games === []) {
+            $what = $genre === '' ? 'games' : Format::html($genre) . ' games';
             $where = $store === '' ? '' : ' at ' . Format::html($this->engine->stores[$store]->label());
-            $html .= "<p class=\"go-empty\">None of our tracked games are on offer$where right now. Please check back soon.</p>";
+            $html .= "<p class=\"go-empty\">None of our tracked $what are on offer$where right now. Please check back soon.</p>";
         } else {
             $html .= "<ul class=\"go-games go-$layout\">" . implode('', array_map($this->game(...), $games)) . '</ul>';
         }
 
-        return $html . $this->checkedAt($games) . $this->disclosure($games) . '</div>';
+        return $html . $this->pages($page, $pages, $query) . $this->checkedAt($games) . $this->disclosure($games) . '</div>';
     }
 
     /**
@@ -114,8 +139,11 @@ final class OffersView
             . ' are affiliate links. We may earn a commission if you buy through them, at no extra cost to you.</p>';
     }
 
-    /** @param array<string, mixed> $query */
-    private function filters(string $store, string $sort, bool $fixedStore, array $query): string
+    /**
+     * @param list<string> $genres
+     * @param array<string, mixed> $query
+     */
+    private function filters(string $store, string $sort, bool $fixedStore, array $genres, string $genre, array $query): string
     {
         $html = '<nav class="go-filters" aria-label="Filter and sort offers">';
         if (!$fixedStore) {
@@ -126,11 +154,15 @@ final class OffersView
             $html .= $this->choices('Store', 'go_store', $stores, $store, ['go_sort' => $sort] + $query);
         }
 
+        if ($genres !== []) {
+            $html .= $this->choices('Genre', 'go_genre', ['' => 'All genres'] + array_combine($genres, $genres), $genre, $query);
+        }
+
         return $html . $this->choices('Sort by', 'go_sort', Settings::SORTS, $sort, $query) . '</nav>';
     }
 
     /**
-     * @param array<string, string> $choices
+     * @param array<array-key, string> $choices
      * @param array<string, mixed> $query
      */
     private function choices(string $label, string $name, array $choices, string $current, array $query): string
@@ -141,12 +173,47 @@ final class OffersView
             $html .= sprintf(
                 '<a href="%s"%s rel="nofollow">%s</a>',
                 Format::html($href),
-                $value === $current ? ' aria-current="true"' : '',
+                (string) $value === $current ? ' aria-current="true"' : '',
                 Format::html($text),
             );
         }
 
         return $html . '</div>';
+    }
+
+    /**
+     * Links to the other pages. Long runs of page numbers are cut short with an ellipsis.
+     *
+     * @param array<string, mixed> $query
+     */
+    private function pages(int $page, int $pages, array $query): string
+    {
+        if ($pages === 1) {
+            return '';
+        }
+        $link = static fn (int $to, string $text, string $attributes): string => sprintf(
+            '<a href="%s" %s>%s</a>',
+            Format::html('?' . http_build_query(['go_page' => $to] + $query)),
+            $attributes,
+            $text,
+        );
+        $html = '<nav class="go-pages" aria-label="Pages of offers">';
+        if ($page > 1) {
+            $html .= $link($page - 1, 'Previous', 'rel="prev nofollow"');
+        }
+        $last = 0;
+        foreach (array_unique([1, ...range(max(1, $page - 2), min($pages, $page + 2)), $pages]) as $number) {
+            if ($number > $last + 1) {
+                $html .= '<span>…</span>';
+            }
+            $html .= $link($number, (string) $number, "aria-label=\"Page $number\" rel=\"nofollow\"" . ($number === $page ? ' aria-current="page"' : ''));
+            $last = $number;
+        }
+        if ($page < $pages) {
+            $html .= $link($page + 1, 'Next', 'rel="next nofollow"');
+        }
+
+        return $html . '</nav>';
     }
 
     /** @param array<string, mixed> $game */
@@ -161,7 +228,9 @@ final class OffersView
         if ($cover !== '') {
             $html .= "<img src=\"$cover\" alt=\"\" loading=\"lazy\" referrerpolicy=\"no-referrer\">";
         }
-        $html .= "</div><div class=\"go-body\"><h3 class=\"go-title\">$title</h3><ul class=\"go-prices\">";
+        $html .= "</div><div class=\"go-body\"><div><h3 class=\"go-title\">$title</h3>"
+            . ($game['genres'] === [] ? '' : '<p class="go-genre">' . Format::html(implode(', ', $game['genres'])) . '</p>')
+            . "</div><ul class=\"go-prices\">";
         foreach ($offers as $i => $offer) {
             $store = $this->engine->stores[$offer['store']];
             $label = Format::html($store->label());

@@ -4,35 +4,39 @@ declare(strict_types=1);
 
 namespace GameOffers\Engine;
 
-/** Games and their store listings, as plain rows. Each game row has "listings" keyed by store. */
+/** Games and their store listings, as plain rows. Each game row has "listings" keyed by store, and "genres". */
 final class GameRepository
 {
     private readonly string $games;
     private readonly string $listings;
     private readonly string $prices;
+    private readonly string $genres;
 
     public function __construct(private readonly Database $db)
     {
         $this->games = $db->prefix() . 'go_games';
         $this->listings = $db->prefix() . 'go_listings';
         $this->prices = $db->prefix() . 'go_prices';
+        $this->genres = $db->prefix() . 'go_genres';
     }
 
     /** @return array<int, array<string, mixed>> keyed by game ID, in title order */
     public function all(): array
     {
-        return $this->withListings(
+        return $this->withDetails(
             $this->db->select("SELECT * FROM {$this->games} ORDER BY LOWER(title), id"),
             $this->db->select("SELECT * FROM {$this->listings} ORDER BY id"),
+            $this->db->select("SELECT * FROM {$this->genres} ORDER BY LOWER(name), id"),
         );
     }
 
     /** @return array<string, mixed>|null */
     public function find(int $id): ?array
     {
-        return $this->withListings(
+        return $this->withDetails(
             $this->db->select("SELECT * FROM {$this->games} WHERE id = ?", [$id]),
             $this->db->select("SELECT * FROM {$this->listings} WHERE game_id = ?", [$id]),
+            $this->db->select("SELECT * FROM {$this->genres} WHERE game_id = ? ORDER BY LOWER(name), id", [$id]),
         )[$id] ?? null;
     }
 
@@ -88,6 +92,15 @@ final class GameRepository
         }
     }
 
+    /** @param list<string> $names */
+    public function setGenres(int $id, array $names): void
+    {
+        $this->db->execute("DELETE FROM {$this->genres} WHERE game_id = ?", [$id]);
+        foreach ($names as $name) {
+            $this->db->execute("INSERT INTO {$this->genres} (game_id, name) VALUES (?, ?)", [$id, $name]);
+        }
+    }
+
     public function setActive(int $id, bool $active): void
     {
         $this->db->execute("UPDATE {$this->games} SET active = ? WHERE id = ?", [(int) $active, $id]);
@@ -97,6 +110,7 @@ final class GameRepository
     {
         $this->db->execute("DELETE FROM {$this->prices} WHERE listing_id IN (SELECT id FROM {$this->listings} WHERE game_id = ?)", [$id]);
         $this->db->execute("DELETE FROM {$this->listings} WHERE game_id = ?", [$id]);
+        $this->db->execute("DELETE FROM {$this->genres} WHERE game_id = ?", [$id]);
         $this->db->execute("DELETE FROM {$this->games} WHERE id = ?", [$id]);
     }
 
@@ -187,20 +201,27 @@ final class GameRepository
     /**
      * @param list<array<string, mixed>> $games
      * @param list<array<string, mixed>> $listings
+     * @param list<array<string, mixed>> $genres
      * @return array<int, array<string, mixed>>
      */
-    private function withListings(array $games, array $listings): array
+    private function withDetails(array $games, array $listings, array $genres): array
     {
         $result = [];
         foreach ($games as $game) {
             $game['id'] = (int) $game['id'];
             $game['active'] = (bool) $game['active'];
             $game['listings'] = [];
+            $game['genres'] = [];
             $result[$game['id']] = $game;
         }
         foreach ($this->castListings($listings) as $listing) {
             if (isset($result[$listing['game_id']])) {
                 $result[$listing['game_id']]['listings'][$listing['store']] = $listing;
+            }
+        }
+        foreach ($genres as $genre) {
+            if (isset($result[(int) $genre['game_id']])) {
+                $result[(int) $genre['game_id']]['genres'][] = $genre['name'];
             }
         }
 
