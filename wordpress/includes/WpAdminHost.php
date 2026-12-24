@@ -32,6 +32,20 @@ final class WpAdminHost implements AdminHost
             . 'Options: <code>[game_offers store="steam" sort="price" limit="6" layout="list" filters="no"]</code></p>';
     }
 
+    public function fullUrl(): string
+    {
+        return $this->url();
+    }
+
+    public function mailFields(): string
+    {
+        return '<p>WordPress sends these the same way as its other emails, so an SMTP plugin applies to them too.</p>';
+    }
+
+    public function saveMailFields(array $post, bool $needed): void
+    {
+    }
+
     public function updateButton(Release $release): string
     {
         if (!current_user_can('update_plugins')) {

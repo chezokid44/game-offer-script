@@ -15,6 +15,7 @@ final class PriceChecker
         private readonly GameRepository $games,
         private readonly Settings $settings,
         private readonly array $stores,
+        private readonly EmailAlerts $alerts,
         private readonly int $pauseMs = 1000,
     ) {
     }
@@ -58,10 +59,13 @@ final class PriceChecker
             return $result;
         }
         try {
-            return $this->check($select(), time() + $budget);
+            $result = $this->check($select(), time() + $budget);
         } finally {
             $this->settings->unlock($token);
         }
+        $this->alerts->prices($result->changes);
+
+        return $result;
     }
 
     /** @param list<array<string, mixed>> $listings */
@@ -111,7 +115,11 @@ final class PriceChecker
             return;
         }
         foreach ($batch as $listing) {
-            $this->games->savePrice($listing, $quotes[$listing['store_id']] ?? null, $country, time());
+            $quote = $quotes[$listing['store_id']] ?? null;
+            $before = $this->games->savePrice($listing, $quote, $country, time());
+            if ($before !== null && $before !== $quote->sale) {
+                $result->changes[] = new PriceChange($listing['game_id'], $listing['store'], $listing['url'], $before, $quote);
+            }
             $result->checked++;
         }
     }

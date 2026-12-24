@@ -19,7 +19,7 @@ final class App
     private function __construct(public readonly array $config)
     {
         $db = self::database($config);
-        $this->engine = new Engine($db);
+        $this->engine = new Engine($db, new StandaloneMailer($this));
         try {
             $version = (int) $this->engine->settings->get('schema_version');
         } catch (PDOException) {

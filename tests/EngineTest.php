@@ -20,6 +20,7 @@ final class EngineTest extends TestCase
 {
     private PdoDatabase $db;
     private FakeHttp $http;
+    private FakeMailer $mailer;
     private Engine $engine;
 
     protected function setUp(): void
@@ -29,7 +30,8 @@ final class EngineTest extends TestCase
         Schema::uninstall($this->db);
         Schema::install($this->db);
         $this->http = new FakeHttp();
-        $this->engine = new Engine($this->db, $this->http, pauseMs: 0);
+        $this->mailer = new FakeMailer();
+        $this->engine = new Engine($this->db, $this->mailer, $this->http, pauseMs: 0);
     }
 
     public function testOnlyDiscountedGamesAreOffersAndCheapestStoreComesFirst(): void
@@ -51,10 +53,10 @@ final class EngineTest extends TestCase
     public function testNewReleaseIsOfferedOnlyWhenItIsNewer(): void
     {
         $this->http->feed = self::feed('0.2.0', 'zip');
-        $offered = fn (string $version): ?string => (new Engine($this->db, $this->http, 0, $version))->updates->available()?->version;
+        $offered = fn (string $version): ?string => (new Engine($this->db, $this->mailer, $this->http, 0, $version))->updates->available()?->version;
         self::assertNull($offered('0.1.9'));
 
-        $this->engine = new Engine($this->db, $this->http, 0, '0.1.9');
+        $this->engine = new Engine($this->db, $this->mailer, $this->http, 0, '0.1.9');
         self::assertStringContainsString('[install 0.2.0]', $this->admin()->page([]));
         self::assertSame('0.2.0', $offered('0.2.0-dev.pr7.1'));
         self::assertNull($offered('0.2.0'));
@@ -69,7 +71,7 @@ final class EngineTest extends TestCase
 
     public function testUpdateCheckRefusesOtherDownloadsAndDamagedZips(): void
     {
-        $updates = (new Engine($this->db, $this->http, 0, '0.1.0'))->updates;
+        $updates = (new Engine($this->db, $this->mailer, $this->http, 0, '0.1.0'))->updates;
         $this->http->feed = str_replace('chezokid44', 'someone-else', self::feed('0.2.0', 'zip'));
         try {
             $updates->refresh();
@@ -420,6 +422,107 @@ final class EngineTest extends TestCase
         self::assertStringContainsString('go-games go-cards', $page(['layout' => 'cards']));
     }
 
+    public function testEmailsAreOffUntilTurnedOnAndEachKindHasItsOwnSwitch(): void
+    {
+        $this->http->steam = ['1' => [1000, 1000]];
+        $id = $this->add(['steam' => '1'], 'Game');
+        $suggest = fn (string $text): ?string => $this->engine->suggestions->submit(['go_suggest' => $text], '1.1.1.1');
+        $price = function (int $sale) use ($id): void {
+            $this->http->steam['1'][1] = $sale;
+            $this->engine->checker->checkGame($id);
+        };
+        $price(1000);
+        $price(900);
+        $suggest('One');
+        self::assertSame([], $this->mailer->sent);
+
+        $admin = $this->admin();
+        self::assertTrue($admin->submit(['go_action' => 'email', 'go_email_suggestions' => '1'])->ok);
+        $price(800);
+        self::assertSame('thanks', $suggest('Two'));
+        self::assertSame('thanks', $suggest('two'), 'a repeat is not a new suggestion');
+        self::assertSame(['New game suggestion: Two'], array_column($this->mailer->sent, 1));
+        self::assertSame('site@example.com', $this->mailer->sent[0][0]);
+        self::assertStringContainsString('https://site.example/admin?page=x&go_view=suggestions', $this->mailer->sent[0][2]);
+
+        $this->mailer->sent = [];
+        self::assertTrue($admin->submit(['go_action' => 'email', 'go_email_prices' => '1', 'go_email_to' => 'me@example.com'])->ok);
+        $suggest('Three');
+        $price(500);
+        $price(500);
+        self::assertSame([['me@example.com', 'Price change: Game']], array_map(static fn (array $m): array => [$m[0], $m[1]], $this->mailer->sent));
+        self::assertStringContainsString('Steam: down to £5.00, was £8.00 (50% off the full price of £10.00)', $this->mailer->sent[0][2]);
+        $price(1000);
+        self::assertStringContainsString("Steam: up to £10.00, was £5.00\n", $this->mailer->sent[1][2]);
+
+        self::assertTrue($admin->submit(['go_action' => 'email'])->ok);
+        $price(400);
+        self::assertCount(2, $this->mailer->sent);
+    }
+
+    public function testPriceEmailsCoverOneCheckAndSkipPricesWithNothingToCompare(): void
+    {
+        $this->http->steam = ['1' => [1000, 1000], '2' => [1000, 1000]];
+        $this->http->gog = ['5' => [1000, 1000]];
+        $this->engine->alerts->save(false, true, '', 'https://site.example/');
+        $this->add(['steam' => '1', 'gog' => '5'], 'Both');
+        $this->add(['steam' => '2'], 'Other');
+        $this->engine->checker->checkAll(10);
+        self::assertSame([], $this->mailer->sent, 'the first price is not a change');
+
+        $this->http->steam = ['1' => [1000, 500], '2' => [2000, 1000]];
+        $this->http->gog = ['5' => [1000, 700]];
+        $this->engine->checker->checkAll(10);
+        self::assertSame(['Price change: Both'], array_column($this->mailer->sent, 1), 'only what buyers pay counts');
+        self::assertStringContainsString('Steam: down to £5.00', $this->mailer->sent[0][2]);
+        self::assertStringContainsString('GOG: down to £7.00', $this->mailer->sent[0][2]);
+
+        // A price that goes away and comes back is compared with the last one seen.
+        $this->http->steam = [];
+        $this->engine->checker->checkAll(10);
+        self::assertCount(1, $this->mailer->sent);
+        $this->http->steam = ['1' => [1000, 500], '2' => [2000, 900]];
+        $this->engine->checker->checkAll(10);
+        self::assertSame('Price change: Other', $this->mailer->sent[1][1]);
+
+        $this->engine->settings->set('country', 'DE');
+        $this->http->steam = ['1' => [1500, 1500], '2' => [1500, 1500]];
+        $this->engine->checker->checkAll(10);
+        self::assertCount(2, $this->mailer->sent, 'another currency is not a price change');
+        $this->http->steam = ['1' => [1500, 700], '2' => [1500, 700]];
+        $this->engine->checker->checkAll(10);
+        self::assertSame('Price changes: 2 games', $this->mailer->sent[2][1]);
+    }
+
+    public function testEmailProblemsAreShownToTheAdminAndStopNothing(): void
+    {
+        $admin = $this->admin();
+        $save = ['go_action' => 'email', 'go_email_suggestions' => '1', 'go_email_prices' => '1'];
+        self::assertFalse($admin->submit(['go_email_to' => "me@example.com\nBcc: x@example.com"] + $save)->ok);
+        $this->mailer->default = '';
+        self::assertFalse($admin->submit($save)->ok);
+        self::assertFalse($this->engine->alerts->isOn('email_prices'));
+        self::assertTrue($admin->submit(['go_email_to' => 'me@example.com'] + $save)->ok);
+
+        $this->http->steam = ['1' => [1000, 1000]];
+        $id = $this->add(['steam' => '1']);
+        $this->engine->checker->checkGame($id);
+        $this->mailer->broken = true;
+        $this->http->steam = ['1' => [1000, 500]];
+        self::assertSame(1, $this->engine->checker->checkGame($id)->checked);
+        self::assertSame('thanks', $this->engine->suggestions->submit(['go_suggest' => 'One'], '1.1.1.1'));
+        self::assertSame(1, $this->engine->suggestions->count());
+        self::assertStringContainsString('could not be sent: No &lt;mail&gt; server.', $admin->page([]));
+
+        $test = ['go_action' => 'email_test', 'go_email_to' => 'me@example.com'] + $save;
+        self::assertFalse($admin->submit($test)->ok);
+        $this->mailer->broken = false;
+        self::assertTrue($admin->submit($test)->ok);
+        self::assertSame('Test email from Game Offers', $this->mailer->sent[0][1]);
+        self::assertStringNotContainsString('could not be sent', $admin->page([]));
+        self::assertStringContainsString('[mail fields]', $admin->page(['go_view' => 'email']));
+    }
+
     /** @param array<string, string> $ids by store */
     private function add(array $ids, string $title = ''): int
     {
@@ -457,6 +560,20 @@ final class EngineTest extends TestCase
             public function scheduleHelp(): string
             {
                 return '';
+            }
+
+            public function fullUrl(): string
+            {
+                return 'https://site.example/admin?page=x';
+            }
+
+            public function mailFields(): string
+            {
+                return '[mail fields]';
+            }
+
+            public function saveMailFields(array $post, bool $needed): void
+            {
             }
 
             public function updateButton(Release $release): string

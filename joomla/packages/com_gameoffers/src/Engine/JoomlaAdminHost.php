@@ -41,6 +41,20 @@ final class JoomlaAdminHost implements AdminHost
             . "<h2>Show the offers</h2><p>Add a Game Offers module under <a href=\"$modules\">Site Modules</a>, then choose its position and pages.</p>";
     }
 
+    public function fullUrl(): string
+    {
+        return $this->url();
+    }
+
+    public function mailFields(): string
+    {
+        return '<p>Joomla sends these with the mail settings under <strong>System, Global Configuration, Server</strong>.</p>';
+    }
+
+    public function saveMailFields(array $post, bool $needed): void
+    {
+    }
+
     /** Joomla installs it. This makes Joomla look for updates again, then opens its list. */
     public function updateButton(Release $release): string
     {

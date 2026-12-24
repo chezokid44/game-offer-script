@@ -32,6 +32,7 @@ final class Suggestions
         private readonly Database $db,
         private readonly Settings $settings,
         private readonly GameRepository $games,
+        private readonly EmailAlerts $alerts,
     ) {
         $this->table = $db->prefix() . 'go_suggestions';
     }
@@ -83,6 +84,7 @@ final class Suggestions
             return 'busy';
         }
         $this->db->execute("INSERT INTO {$this->table} (text, visitor, created_at) VALUES (?, ?, ?)", [$text, $visitor, time()]);
+        $this->alerts->suggestion($text);
 
         return 'thanks';
     }

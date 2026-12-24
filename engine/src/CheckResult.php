@@ -14,6 +14,8 @@ final class CheckResult
     public bool $busy = false;
     /** @var array<string, string> store label => problem */
     public array $errors = [];
+    /** @var list<PriceChange> */
+    public array $changes = [];
 
     public function summary(): string
     {

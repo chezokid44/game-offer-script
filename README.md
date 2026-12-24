@@ -42,6 +42,7 @@ through GitHub's `releases/latest` address, so:
 ## Development
 
 - `engine/` has the price checks, offer rules, admin pages and public list. The other folders only connect it to their platform's login, database and scheduler.
+- `standalone/lib/PHPMailer/` is an unchanged copy of [PHPMailer](https://github.com/PHPMailer/PHPMailer) (LGPL 2.1), which sends the standalone version's email. To update it, replace the files with those of a newer release.
 - To add a store, implement `engine/src/Store/Store.php` and list it in `engine/src/Engine.php`.
 - Run the tests with `composer install` and `composer test`.
 - To run the standalone version from the repository, use `php -S localhost:8080` in the repository folder and open `/standalone/`.

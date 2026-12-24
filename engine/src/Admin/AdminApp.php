@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GameOffers\Engine\Admin;
 
+use GameOffers\Engine\EmailAlerts;
 use GameOffers\Engine\Engine;
 use GameOffers\Engine\Format;
 use GameOffers\Engine\Offers;
@@ -63,6 +64,11 @@ final class AdminApp
                     $back = ['go_view' => 'settings'];
 
                     return $this->saveAffiliates($post);
+                case 'email':
+                case 'email_test':
+                    $back = ['go_view' => 'email'];
+
+                    return $this->saveEmail($post, self::text($post, 'go_action') === 'email_test');
                 case 'check_updates':
                     $back = ['go_view' => 'settings'];
                     $this->engine->updates->refresh();
@@ -112,6 +118,7 @@ final class AdminApp
             'suggestions' => $this->suggestionsPage(),
             'edit' => $this->editPage($id),
             'delete' => $this->deletePage($id),
+            'email' => $this->emailPage(),
             'settings' => $this->settingsPage(),
             default => $this->gamesPage(),
         };
@@ -120,6 +127,7 @@ final class AdminApp
         $labels = [
             '' => 'Games',
             'suggestions' => 'Suggestions' . ($waiting === 0 ? '' : " ($waiting)"),
+            'email' => 'Email settings',
             'settings' => 'Settings',
         ];
         $tab = match (true) {
@@ -136,7 +144,7 @@ final class AdminApp
             );
         }
 
-        return "<div class=\"go-admin\"><nav class=\"go-tabs\" aria-label=\"Game offers\">$tabs</nav>{$this->updateNotice()}$body</div>";
+        return "<div class=\"go-admin\"><nav class=\"go-tabs\" aria-label=\"Game offers\">$tabs</nav>{$this->updateNotice()}{$this->emailWarning()}$body</div>";
     }
 
     /** @param array<string, mixed> $post */
@@ -241,6 +249,28 @@ final class AdminApp
         }
 
         return new AdminResponse('Affiliate links saved.', true, ['go_view' => 'settings']);
+    }
+
+    /** @param array<string, mixed> $post */
+    private function saveEmail(array $post, bool $test): AdminResponse
+    {
+        $alerts = $this->engine->alerts;
+        $suggestions = self::text($post, 'go_email_suggestions') === '1';
+        $prices = self::text($post, 'go_email_prices') === '1';
+        $needed = $suggestions || $prices || $test;
+        $to = self::text($post, 'go_email_to');
+        if ($to === '' ? $needed && $alerts->defaultRecipient() === '' : filter_var($to, FILTER_VALIDATE_EMAIL) === false) {
+            throw new UserError('Enter the email address to send to, such as you@example.com.');
+        }
+        $this->host->saveMailFields($post, $needed);
+        $alerts->save($suggestions, $prices, $to, $this->host->fullUrl());
+        $message = 'Email settings saved.';
+        if ($test) {
+            $alerts->test();
+            $message .= ' A test email was sent to ' . ($to ?: $alerts->defaultRecipient()) . '. If it does not arrive, check the spam folder.';
+        }
+
+        return new AdminResponse($message, true, ['go_view' => 'email']);
     }
 
     /** @return array<string, Store> */
@@ -514,6 +544,40 @@ final class AdminApp
             . $this->updateSection();
     }
 
+    private function emailPage(): string
+    {
+        $alerts = $this->engine->alerts;
+        $default = $alerts->defaultRecipient();
+        $checkbox = static fn (string $kind, string $label, string $help): string => "<p><label><input type=\"checkbox\" name=\"go_$kind\" value=\"1\""
+            . ($alerts->isOn($kind) ? ' checked' : '') . "> $label</label><small>$help</small></p>";
+
+        return '<h2>Email settings</h2><form method="post" action="' . $this->url() . '">' . $this->host->tokenField()
+            . $checkbox(EmailAlerts::SUGGESTIONS, 'Email me when a visitor suggests a game', 'One email for each new suggestion.')
+            . $checkbox(EmailAlerts::PRICES, 'Email me when prices change', 'One email after each check that finds a price that went up or down, listing every change.')
+            . self::field(
+                'Send emails to',
+                'go_email_to',
+                $alerts->savedRecipient(),
+                'maxlength="254" autocomplete="email"',
+                $default === '' ? '' : 'Leave empty to use this site\'s admin address, ' . Format::html($default) . '.',
+                'email',
+            )
+            . $this->host->mailFields()
+            . '<p><button class="button button-primary btn btn-primary" name="go_action" value="email">Save email settings</button> '
+            . '<button class="button btn btn-secondary" name="go_action" value="email_test">Save and send a test</button></p></form>';
+    }
+
+    private function emailWarning(): string
+    {
+        $alerts = $this->engine->alerts;
+        if ($alerts->lastError() === '' || !$alerts->isOn(EmailAlerts::SUGGESTIONS) && !$alerts->isOn(EmailAlerts::PRICES)) {
+            return '';
+        }
+
+        return '<p class="go-warning">The last email could not be sent: ' . Format::html($alerts->lastError())
+            . ' <a href="' . $this->url(['go_view' => 'email']) . '">Email settings</a></p>';
+    }
+
     private function updateNotice(): string
     {
         $release = $this->engine->updates->available();
@@ -585,15 +649,16 @@ final class AdminApp
         return Format::html($this->host->url($params));
     }
 
-    private static function field(string $label, string $name, string $value, string $attributes, string $help = ''): string
+    /** Every argument but $value is trusted HTML. */
+    public static function field(string $label, string $name, string $value, string $attributes, string $help = '', string $type = 'text'): string
     {
         return "<p class=\"go-field\"><label for=\"$name\">$label</label>"
-            . "<input type=\"text\" id=\"$name\" name=\"$name\" value=\"" . Format::html($value) . "\" $attributes>"
+            . "<input type=\"$type\" id=\"$name\" name=\"$name\" value=\"" . Format::html($value) . "\" $attributes>"
             . ($help === '' ? '' : "<small>$help</small>") . '</p>';
     }
 
     /** @param array<array-key, string> $options */
-    private static function select(string $label, string $name, array $options, string|int $current, string $help = ''): string
+    public static function select(string $label, string $name, array $options, string|int $current, string $help = ''): string
     {
         $html = "<p class=\"go-field\"><label for=\"$name\">$label</label><select id=\"$name\" name=\"$name\">";
         foreach ($options as $value => $text) {
@@ -617,7 +682,7 @@ final class AdminApp
     }
 
     /** @param array<string, mixed> $input */
-    private static function text(array $input, string $name): string
+    public static function text(array $input, string $name): string
     {
         $value = $input[$name] ?? '';
 

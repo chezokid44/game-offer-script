@@ -17,6 +17,7 @@ defined('ABSPATH') || exit;
 require_once __DIR__ . (is_dir(__DIR__ . '/engine') ? '/engine' : '/../engine') . '/autoload.php';
 require_once __DIR__ . '/includes/WpdbDatabase.php';
 require_once __DIR__ . '/includes/WpHttpClient.php';
+require_once __DIR__ . '/includes/WpMailer.php';
 require_once __DIR__ . '/includes/WpAdminHost.php';
 require_once __DIR__ . '/includes/Plugin.php';
 
