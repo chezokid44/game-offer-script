@@ -65,8 +65,9 @@ Joomla only runs scheduled tasks when someone visits. For a quiet site, **Settin
 shows a cron job to add.
 
 **Update.** New versions appear in **Game Offers** and under **System, Update, Extensions**.
-Tick Game Offers there and choose **Update**. Uninstalling the package deletes its games
-and prices.
+Choose **Update now** in Game Offers, or tick Game Offers in Joomla's list and choose
+**Update**. In 0.1.7 and older the button only opens that list. Uninstalling the package
+deletes its games and prices.
 
 ## Updating from 0.1.3 or older
 
