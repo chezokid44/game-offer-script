@@ -20,6 +20,7 @@ final class Engine
     public readonly EmailAlerts $alerts;
     public readonly Suggestions $suggestions;
     public readonly Updates $updates;
+    public readonly Backup $backup;
     /** @var array<string, Store> */
     public readonly array $stores;
 
@@ -40,5 +41,6 @@ final class Engine
         $this->affiliates = new AffiliateLinks($this->settings);
         $this->suggestions = new Suggestions($db, $this->settings, $this->games, $this->alerts);
         $this->updates = new Updates($this->settings, $http, $version);
+        $this->backup = new Backup($db, $this->settings, $this->games, $this->suggestions, $this->stores);
     }
 }

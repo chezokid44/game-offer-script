@@ -240,7 +240,7 @@ final class Genres
         return array_slice(array_values($genres), 0, self::MAX_PER_GAME);
     }
 
-    private static function tidy(string $name): string
+    public static function tidy(string $name): string
     {
         // Commas separate genres in the forms.
         return trim(mb_substr(trim(preg_replace('/[\s\p{C},]+/u', ' ', mb_scrub($name, 'UTF-8')) ?? ''), 0, self::MAX_LENGTH));

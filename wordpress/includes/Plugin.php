@@ -198,7 +198,8 @@ final class Plugin
             self::startUpdate();
         }
         $host = new WpAdminHost();
-        $response = (new AdminApp(self::engine(), $host))->submit(wp_unslash($_POST));
+        $response = (new AdminApp(self::engine(), $host))->submit(wp_unslash($_POST), $_FILES);
+        $response->sendFile();
         if ($response->message !== '') {
             set_transient(self::noticeKey(), ['message' => $response->message, 'ok' => $response->ok], 60);
         }

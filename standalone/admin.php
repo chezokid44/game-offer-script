@@ -79,7 +79,8 @@ if ($posted && isset($_POST['update'])) {
     $redirect('admin.php', "Updated to version $release->version.");
 }
 if ($posted) {
-    $response = $admin->submit($_POST);
+    $response = $admin->submit($_POST, $_FILES);
+    $response->sendFile();
     $redirect($host->url($response->params), $response->message, $response->ok);
 }
 

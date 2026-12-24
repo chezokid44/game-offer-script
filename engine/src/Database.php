@@ -30,4 +30,7 @@ interface Database
     public function execute(string $sql, array $params = []): int;
 
     public function lastInsertId(): int;
+
+    /** Run $work so that either all of its changes are kept or, if it throws, none of them. */
+    public function transaction(callable $work): void;
 }

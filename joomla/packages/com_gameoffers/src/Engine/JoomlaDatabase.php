@@ -42,6 +42,18 @@ final class JoomlaDatabase implements Database
         return (int) $this->db->insertid();
     }
 
+    public function transaction(callable $work): void
+    {
+        $this->db->transactionStart();
+        try {
+            $work();
+            $this->db->transactionCommit();
+        } catch (\Throwable $e) {
+            $this->db->transactionRollback();
+            throw $e;
+        }
+    }
+
     /** @param list<int|string|null> $params */
     private function fill(string $sql, array $params): string
     {
