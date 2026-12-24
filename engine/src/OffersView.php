@@ -45,7 +45,6 @@ final class OffersView
         }
 
         // Shown once, so do not carry it into the filter links.
-        $outcome = $query['go_suggested'] ?? '';
         unset($query['go_suggested']);
 
         $games = $this->engine->offers->current($store, $sort);
@@ -64,24 +63,34 @@ final class OffersView
             $html .= "<ul class=\"go-games go-$layout\">" . implode('', array_map($this->game(...), $games)) . '</ul>';
         }
 
-        return $html . $this->checkedAt($games) . $this->disclosure($games)
-            . $this->suggestForm(is_string($outcome) ? $outcome : '') . '</div>';
+        return $html . $this->checkedAt($games) . $this->disclosure($games) . '</div>';
     }
 
-    /** Posts to the page it is on. Each platform passes that to Suggestions::submit() and redirects back. */
-    private function suggestForm(string $outcome): string
+    /**
+     * The button in the corner of the screen, and the form it opens. Print it once per page, with the offers.
+     *
+     * It works without JavaScript. The form posts to the page it is on; each platform passes that to
+     * Suggestions::submit() and redirects back, which opens the form again to show the answer.
+     *
+     * @param array<string, mixed> $query the page's query string, unslashed
+     */
+    public function suggestForm(array $query): string
     {
         if (!$this->engine->suggestions->isOpen()) {
             return '';
         }
-        $message = Suggestions::MESSAGES[$outcome] ?? '';
+        $outcome = $query['go_suggested'] ?? '';
+        $message = is_string($outcome) ? Suggestions::MESSAGES[$outcome] ?? '' : '';
 
-        return '<form method="post" class="go-suggest" id="go-suggest">'
+        return '<details class="go-suggest"' . ($message === '' ? '' : ' open') . '><summary>'
+            . '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-8l-5 4v-4H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/></svg>'
+            . '<span class="go-when-closed">Suggest a game</span><span class="go-when-open">Close</span></summary>'
+            . '<form method="post">'
             . ($message === '' ? '' : '<p class="go-suggest-message" role="status">' . Format::html($message) . '</p>')
-            . '<label><span>Suggest a game for us to track</span>'
+            . '<label><span>Which game should we track?</span>'
             . '<input type="text" name="go_suggest" maxlength="255" required placeholder="Game name, or a Steam or GOG link"></label>'
             . '<label hidden>Leave this empty <input type="text" name="go_note" tabindex="-1" autocomplete="off"></label>'
-            . '<button>Send suggestion</button></form>';
+            . '<button>Send suggestion</button></form></details>';
     }
 
     /**

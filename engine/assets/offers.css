@@ -23,15 +23,23 @@
 .go-amounts s { font-size: .85rem; opacity: .75; }
 .go-list .go-game { flex-direction: row; align-items: center; border-width: 0 0 1px; border-radius: 0; }
 .go-list .go-cover { flex: 0 0 min(30%, 160px); border-radius: 4px; overflow: hidden; }
-.go-list .go-prices { flex: 0 1 320px; }
-@container (min-width: 620px) { .go-list .go-body { flex-direction: row; align-items: center; } }
+@container (min-width: 620px) { .go-list .go-body { flex-direction: row; align-items: center; } .go-list .go-prices { flex: 0 1 320px; } }
 .go-checked, .go-affiliate { margin: 1rem 0 0; font-size: .85rem; opacity: .8; }
 .go-affiliate { margin-top: .25rem; }
 .go-empty { padding: 2rem 1rem; border: 1px solid var(--go-line); border-radius: 6px; text-align: center; }
-.go-suggest { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem; margin: 1.5rem 0 0; padding-top: 1.25rem; border-top: 1px solid var(--go-line); }
-.go-suggest label:not([hidden]) { flex: 1 1 240px; max-width: 480px; }
-.go-suggest label span { display: block; margin-bottom: .25rem; font-weight: 600; }
+.go-suggest { position: fixed; right: 1rem; bottom: 1rem; z-index: 9990; margin: 0; font-size: 1rem; line-height: 1.4; }
+.go-suggest summary { display: flex; align-items: center; gap: .5rem; width: fit-content; margin-left: auto; padding: .7rem 1.1rem; border-radius: 999px; background: #0b57a4; color: #fff; font-weight: 600; box-shadow: 0 2px 10px rgb(0 0 0 / .3); cursor: pointer; list-style: none; }
+.go-suggest summary::-webkit-details-marker { display: none; }
+.go-suggest summary:hover { background: #08457f; }
+.go-suggest summary:focus-visible { outline: 3px solid #fff; outline-offset: -5px; }
+.go-suggest[open] .go-when-closed, .go-suggest:not([open]) .go-when-open { display: none; }
+.go-suggest form { position: absolute; right: 0; bottom: calc(100% + .75rem); box-sizing: border-box; width: min(340px, calc(100vw - 2rem)); margin: 0; padding: 1rem; border: 1px solid #c9ccd1; border-radius: 10px; background: #fff; color: #1d2327; box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
+.go-suggest label:not([hidden]) { display: block; margin: 0; }
+.go-suggest label span { display: block; margin-bottom: .35rem; font-weight: 600; }
 .go-suggest input { width: 100%; box-sizing: border-box; padding: .5rem .6rem; border: 1px solid #8c8f94; border-radius: 4px; background: #fff; color: #1d2327; font: inherit; }
-.go-suggest button { padding: .5rem .9rem; border: 1px solid currentColor; border-radius: 4px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
-.go-suggest button:hover { background: var(--go-soft); }
-.go-offers .go-suggest-message { box-sizing: border-box; flex: 1 0 100%; margin: 0; padding: .6rem .8rem; border-left: 4px solid currentColor; background: var(--go-soft); }
+.go-suggest button { width: 100%; margin-top: .75rem; padding: .55rem .9rem; border: 0; border-radius: 4px; background: #0b57a4; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.go-suggest button:hover { background: #08457f; }
+.go-suggest .go-suggest-message { margin: 0 0 .9rem; padding: .6rem .8rem; border-left: 4px solid #0b57a4; background: #e8f1fb; color: #10253c; }
+/* Joomla's own template can have a button in the same corner. */
+body:has(.back-to-top-link) .go-suggest { bottom: 4.5rem; }
+@media print { .go-suggest { display: none; } }

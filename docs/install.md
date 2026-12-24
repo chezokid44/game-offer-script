@@ -81,7 +81,8 @@ shortcode or Joomla module can have its own choice, which is then used instead.
 
 ## Suggestions from visitors
 
-Under the offers, visitors can suggest a game by name or by its Steam or GOG link.
+Visitors can choose **Suggest a game**, a button in the bottom right of any page that shows
+the offers, and enter a name or a Steam or GOG link in the box that opens.
 Suggestions wait in the **Suggestions** tab of the admin and are not shown to anyone else.
 Choose **Review** to pick the right match at each store, then **Approve and add**. Choose
 **Reject** to remove one. An approved game appears on the page once it is on offer.

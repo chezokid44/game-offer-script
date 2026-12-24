@@ -20,6 +20,7 @@ final class Plugin
 
     private static string $file;
     private static ?Engine $engine = null;
+    private static bool $suggestForm = false;
 
     public static function register(string $file): void
     {
@@ -150,7 +151,16 @@ final class Plugin
     {
         wp_enqueue_style('game-offers');
 
-        return (new OffersView(self::engine(), wp_timezone()))->render($attributes + self::DEFAULTS, wp_unslash($_GET));
+        $view = new OffersView(self::engine(), wp_timezone());
+        // In the footer, so a page with several blocks still gets one button.
+        if (!self::$suggestForm) {
+            self::$suggestForm = true;
+            add_action('wp_footer', static function () use ($view): void {
+                echo $view->suggestForm(wp_unslash($_GET));
+            });
+        }
+
+        return $view->render($attributes + self::DEFAULTS, wp_unslash($_GET));
     }
 
     /** Takes a suggestion sent from any page that shows the offers. */
@@ -161,7 +171,7 @@ final class Plugin
         }
         $outcome = self::engine()->suggestions->submit(wp_unslash($_POST), (string) ($_SERVER['REMOTE_ADDR'] ?? ''));
         if ($outcome !== null) {
-            wp_safe_redirect(add_query_arg('go_suggested', $outcome) . '#go-suggest', 303);
+            wp_safe_redirect(add_query_arg('go_suggested', $outcome), 303);
             exit;
         }
     }
