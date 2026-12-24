@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use GameOffers\Engine\Admin\AdminApp;
 use GameOffers\Engine\Admin\AdminHost;
+use GameOffers\Engine\Admin\AdminResponse;
 use GameOffers\Engine\AffiliateLinks;
 use GameOffers\Engine\Engine;
 use GameOffers\Engine\OffersView;
@@ -438,20 +439,99 @@ final class EngineTest extends TestCase
 
         $id = array_key_last($this->engine->games->all());
         self::assertStringContainsString('value="Cosy farm" checked', $admin->page(['go_view' => 'edit', 'go_id' => (string) $id]));
-        self::assertStringNotContainsString('fill_genres', $admin->page([]));
         $save = ['go_action' => 'save', 'go_id' => (string) $id, 'go_title' => 'c', 'go_steam' => '3'];
+        $update = fn (): AdminResponse => $admin->submit(['go_action' => 'update_genres']);
+        self::assertStringContainsString('update_genres', $admin->page([]));
+
+        // The stores add to what they filled in before, and leave the admin's choice alone.
+        $this->http->genres['1'] = ['Action'];
+        self::assertSame('New genres were added to 1 game. 1 game kept the genres you chose.', $update()->message);
+        self::assertSame(['a' => ['Action', 'RPG'], 'b' => ['Fantasy', 'RPG'], 'c' => ['Cosy farm', 'Puzzle', 'RPG']], $genres());
+
+        // Saving without changing the genres is not a choice; changing them is.
+        $first = ['go_id' => (string) array_key_first($this->engine->games->all()), 'go_title' => 'a', 'go_steam' => '1'] + $save;
+        $admin->submit(['go_genres' => ['RPG', 'Action']] + $first);
+        self::assertStringContainsString('1 game kept', $update()->message);
+        $admin->submit(['go_genres' => ['RPG']] + $first);
+        self::assertStringContainsString('2 games kept', $update()->message);
+        self::assertSame(['RPG'], $genres()['a']);
+
+        // Choosing none hands the game back to the stores.
         self::assertTrue($admin->submit($save)->ok);
         self::assertSame([], $genres()['c']);
-        self::assertStringContainsString('Fill in missing genres (1)', $admin->page([]));
-
         $this->http->failing = 'store.steampowered.com';
-        self::assertFalse($admin->submit(['go_action' => 'fill_genres'])->ok);
+        self::assertFalse($update()->ok);
         $this->http->failing = '';
-        self::assertTrue($admin->submit(['go_action' => 'fill_genres'])->ok);
-        self::assertSame(['a' => ['RPG'], 'b' => ['Fantasy', 'RPG'], 'c' => ['Indie']], $genres());
+        self::assertTrue($update()->ok);
+        self::assertSame(['Indie'], $genres()['c']);
 
         $this->engine->games->delete($id);
         self::assertSame([], $this->db->select('SELECT * FROM test_go_genres WHERE game_id = ?', [$id]));
+        self::assertArrayNotHasKey($id, $this->engine->games->genreChecks());
+    }
+
+    public function testGenreUpdateCarriesOnWhereItStopped(): void
+    {
+        $ids = [];
+        foreach (['1', '2'] as $i) {
+            $this->http->genres[$i] = ['Action'];
+            $ids[] = $this->add(['steam' => $i]);
+        }
+        $this->engine->games->saveGenreCheck($ids[0], false, time() - 10);
+        self::assertSame(['changed' => 0, 'kept' => 0, 'left' => 2, 'problem' => ''], $this->engine->genres->update(0));
+        $this->http->failing = 'store.steampowered.com';
+        self::assertSame(2, $this->engine->genres->update(10)['left']);
+        $this->http->failing = '';
+        $this->http->requests = [];
+        self::assertSame(['changed' => 2, 'kept' => 0, 'left' => 0, 'problem' => ''], $this->engine->genres->update(10));
+        self::assertStringContainsString('appids=1', $this->http->requests[0], 'the one that failed goes to the back');
+    }
+
+    public function testAdminManagesTheListOfGenres(): void
+    {
+        $this->http->genres = ['1' => ['RPG', 'Indie'], '2' => ['RPG', 'Action']];
+        $one = $this->add(['steam' => '1'], 'One');
+        $two = $this->add(['steam' => '2'], 'Two');
+        $this->engine->genres->update(10);
+        $admin = $this->admin();
+        $genres = fn (): array => array_column($this->engine->games->all(), 'genres', 'title');
+        $save = fn (string $genre, string $name, int ...$games): AdminResponse => $admin->submit([
+            'go_action' => 'genre_save', 'go_genre' => $genre, 'go_name' => $name, 'go_games' => array_map(strval(...), $games),
+        ]);
+
+        self::assertTrue($admin->submit(['go_action' => 'genre_add', 'go_name' => ' Co-op, <b> '])->ok);
+        self::assertFalse($admin->submit(['go_action' => 'genre_add', 'go_name' => 'co-op <B>'])->ok);
+        self::assertFalse($admin->submit(['go_action' => 'genre_add', 'go_name' => ' , '])->ok);
+        $pages = $admin->page(['go_view' => 'genres']) . $admin->page(['go_view' => 'genre', 'go_genre' => 'Co-op <b>'])
+            . $admin->page(['go_view' => 'genre_delete', 'go_genre' => 'Co-op <b>']);
+        self::assertStringContainsString('Co-op &lt;b&gt;', $pages);
+        self::assertStringNotContainsString('<b>', $pages);
+
+        // A new name reaches every game and is kept when the stores are asked again.
+        self::assertTrue($save('RPG', 'Role-playing', $one, $two)->ok);
+        self::assertStringContainsString('No new genres', $admin->submit(['go_action' => 'update_genres'])->message);
+        self::assertSame(['One' => ['Indie', 'Role-playing'], 'Two' => ['Action', 'Role-playing']], $genres());
+        self::assertNull($this->engine->genres->match('RPG'));
+        self::assertTrue($save('Role-playing', 'role-playing', $one, $two)->ok);
+        self::assertSame(['Action', 'role-playing'], $genres()['Two'], 'only the capitals changed');
+        self::assertFalse($save('role-playing', ' ', $one, $two)->ok);
+        self::assertFalse($save('Gone', 'x')->ok);
+
+        // Merging keeps the games of both, and a deleted genre stays away.
+        self::assertTrue($save('role-playing', 'indie', $one, $two)->ok);
+        self::assertSame(['One' => ['Indie'], 'Two' => ['Action', 'Indie']], $genres());
+        self::assertTrue($admin->submit(['go_action' => 'genre_delete', 'go_genre' => 'Action'])->ok);
+        $admin->submit(['go_action' => 'update_genres']);
+        self::assertSame(['One' => ['Indie'], 'Two' => ['Indie']], $genres());
+        self::assertNull($this->engine->genres->match('Action'));
+
+        // Choosing games counts as the admin's choice.
+        self::assertTrue($save('Puzzle', 'Puzzle', $two)->ok);
+        self::assertSame(['Indie', 'Puzzle'], $genres()['Two']);
+        self::assertStringContainsString('1 game kept', $admin->submit(['go_action' => 'update_genres'])->message);
+        self::assertTrue($admin->submit(['go_action' => 'genre_add', 'go_name' => 'Action'])->ok, 'a deleted genre can be added again');
+        $admin->submit(['go_action' => 'update_genres']);
+        self::assertSame(['Indie', 'Puzzle'], $genres()['Two']);
     }
 
     public function testVisitorsFilterByGenreAndMoveBetweenPages(): void

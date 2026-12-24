@@ -7,10 +7,10 @@ namespace GameOffers\Engine;
 final class Schema
 {
     /** Raise this, and add a step to install(), whenever the tables change. */
-    public const VERSION = 3;
+    public const VERSION = 4;
 
     /** Table names without the site prefix. */
-    public const TABLES = ['go_games', 'go_listings', 'go_prices', 'go_settings', 'go_suggestions', 'go_genres'];
+    public const TABLES = ['go_games', 'go_listings', 'go_prices', 'go_settings', 'go_suggestions', 'go_genres', 'go_genre_checks'];
 
     /** Create anything that is missing. Safe to run again. */
     public static function install(Database $db): void
@@ -80,6 +80,13 @@ final class Schema
             game_id INTEGER NOT NULL,
             name VARCHAR(50) NOT NULL,
             UNIQUE (game_id, id)
+        )$end");
+
+        // Whether the admin chose a game's genres, and when they were last looked up at the stores.
+        $db->execute("CREATE TABLE IF NOT EXISTS {$p}go_genre_checks (
+            game_id INTEGER NOT NULL PRIMARY KEY,
+            by_admin SMALLINT NOT NULL,
+            checked_at BIGINT NOT NULL
         )$end");
 
         $settings = new Settings($db);

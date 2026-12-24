@@ -11,6 +11,7 @@ final class GameRepository
     private readonly string $listings;
     private readonly string $prices;
     private readonly string $genres;
+    private readonly string $genreChecks;
 
     public function __construct(private readonly Database $db)
     {
@@ -18,6 +19,7 @@ final class GameRepository
         $this->listings = $db->prefix() . 'go_listings';
         $this->prices = $db->prefix() . 'go_prices';
         $this->genres = $db->prefix() . 'go_genres';
+        $this->genreChecks = $db->prefix() . 'go_genre_checks';
     }
 
     /** @return array<int, array<string, mixed>> keyed by game ID, in title order */
@@ -101,6 +103,22 @@ final class GameRepository
         }
     }
 
+    /** @return array<int, array{by_admin: bool, checked_at: int}> by game ID, without games never looked up or edited */
+    public function genreChecks(): array
+    {
+        $result = [];
+        foreach ($this->db->select("SELECT * FROM {$this->genreChecks}") as $row) {
+            $result[(int) $row['game_id']] = ['by_admin' => (bool) $row['by_admin'], 'checked_at' => (int) $row['checked_at']];
+        }
+
+        return $result;
+    }
+
+    public function saveGenreCheck(int $id, bool $byAdmin, int $checkedAt): void
+    {
+        $this->db->execute("REPLACE INTO {$this->genreChecks} (game_id, by_admin, checked_at) VALUES (?, ?, ?)", [$id, (int) $byAdmin, $checkedAt]);
+    }
+
     public function setActive(int $id, bool $active): void
     {
         $this->db->execute("UPDATE {$this->games} SET active = ? WHERE id = ?", [(int) $active, $id]);
@@ -111,6 +129,7 @@ final class GameRepository
         $this->db->execute("DELETE FROM {$this->prices} WHERE listing_id IN (SELECT id FROM {$this->listings} WHERE game_id = ?)", [$id]);
         $this->db->execute("DELETE FROM {$this->listings} WHERE game_id = ?", [$id]);
         $this->db->execute("DELETE FROM {$this->genres} WHERE game_id = ?", [$id]);
+        $this->db->execute("DELETE FROM {$this->genreChecks} WHERE game_id = ?", [$id]);
         $this->db->execute("DELETE FROM {$this->games} WHERE id = ?", [$id]);
     }
 

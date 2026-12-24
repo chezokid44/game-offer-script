@@ -35,7 +35,7 @@ final class Engine
         $this->stores = ['steam' => new SteamStore($http), 'gog' => new GogStore($http)];
         $this->alerts = new EmailAlerts($this->settings, $mailer, $this->games, $this->stores);
         $this->checker = new PriceChecker($this->games, $this->settings, $this->stores, $this->alerts, $pauseMs);
-        $this->genres = new Genres($this->games, $this->stores, min($pauseMs, 250));
+        $this->genres = new Genres($this->games, $this->settings, $this->stores, min($pauseMs, 250));
         $this->offers = new Offers($this->games, $this->settings);
         $this->affiliates = new AffiliateLinks($this->settings);
         $this->suggestions = new Suggestions($db, $this->settings, $this->games, $this->alerts);
