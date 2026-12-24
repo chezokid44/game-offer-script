@@ -89,6 +89,22 @@ Choose **Review** to pick the right match at each store, then **Approve and add*
 One visitor can send 5 suggestions an hour, and up to 200 can wait at a time. To turn the
 form off, untick **Let visitors suggest games** in **Settings**.
 
+## Emails about suggestions and price changes
+
+In **Email settings**, choose which emails you want. Both kinds are off until you turn them on.
+
+- **Suggestions:** one email for each new suggestion from a visitor.
+- **Price changes:** one email after each price check that finds a price that went up or down, listing every change. The first price of a new game, and prices after you switch country, are not counted as changes.
+
+**Save and send a test** shows whether it works. If a later email cannot be sent, the admin
+pages say why. That email is not sent again.
+
+- **Standalone** sends through the web server, or through an SMTP server that you enter. SMTP is more likely to reach your inbox. The SMTP password is saved in the script's database, so use one made for this purpose if your provider offers it.
+- **WordPress** sends them like its other emails, so an SMTP plugin applies to them too.
+- **Joomla** uses the mail settings under **System, Global Configuration, Server**.
+
+If your site moves to another address, save **Email settings** again so that the links in the emails are right.
+
 ## Affiliate links
 
 In **Settings, Affiliate links**, tick the box for GOG and paste your affiliate link.

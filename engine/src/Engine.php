@@ -16,6 +16,7 @@ final class Engine
     public readonly PriceChecker $checker;
     public readonly Offers $offers;
     public readonly AffiliateLinks $affiliates;
+    public readonly EmailAlerts $alerts;
     public readonly Suggestions $suggestions;
     public readonly Updates $updates;
     /** @var array<string, Store> */
@@ -23,6 +24,7 @@ final class Engine
 
     public function __construct(
         Database $db,
+        Mailer $mailer,
         HttpClient $http = new CurlHttpClient(),
         int $pauseMs = 1000,
         string $version = Version::NUMBER,
@@ -30,10 +32,11 @@ final class Engine
         $this->settings = new Settings($db);
         $this->games = new GameRepository($db);
         $this->stores = ['steam' => new SteamStore($http), 'gog' => new GogStore($http)];
-        $this->checker = new PriceChecker($this->games, $this->settings, $this->stores, $pauseMs);
+        $this->alerts = new EmailAlerts($this->settings, $mailer, $this->games, $this->stores);
+        $this->checker = new PriceChecker($this->games, $this->settings, $this->stores, $this->alerts, $pauseMs);
         $this->offers = new Offers($this->games, $this->settings);
         $this->affiliates = new AffiliateLinks($this->settings);
-        $this->suggestions = new Suggestions($db, $this->settings, $this->games);
+        $this->suggestions = new Suggestions($db, $this->settings, $this->games, $this->alerts);
         $this->updates = new Updates($this->settings, $http, $version);
     }
 }

@@ -122,8 +122,11 @@ final class GameRepository
         ));
     }
 
-    /** @param array<string, mixed> $listing */
-    public function savePrice(array $listing, ?PriceQuote $quote, string $country, int $now): void
+    /**
+     * @param array<string, mixed> $listing
+     * @return int|null the sale price that $quote replaces, or null when there is nothing to compare it with
+     */
+    public function savePrice(array $listing, ?PriceQuote $quote, string $country, int $now): ?int
     {
         $changed = $quote !== null && (
             $listing['base_price'] !== $quote->base
@@ -135,13 +138,21 @@ final class GameRepository
              attempted_at = ?, checked_at = ?, error = '' WHERE id = ?",
             [$quote?->base, $quote?->sale, $quote->discount ?? 0, $quote->currency ?? '', $country, $now, $now, $listing['id']],
         );
-        if ($changed) {
-            $this->db->execute(
-                "INSERT INTO {$this->prices} (listing_id, base_price, sale_price, discount, currency, country, checked_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)",
-                [$listing['id'], $quote->base, $quote->sale, $quote->discount, $quote->currency, $country, $now],
-            );
+        if (!$changed) {
+            return null;
         }
+        // From the history, because a listing without a price for a while has lost its last one.
+        $last = $this->db->select(
+            "SELECT sale_price, currency, country FROM {$this->prices} WHERE listing_id = ? ORDER BY id DESC LIMIT 1",
+            [$listing['id']],
+        )[0] ?? null;
+        $this->db->execute(
+            "INSERT INTO {$this->prices} (listing_id, base_price, sale_price, discount, currency, country, checked_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [$listing['id'], $quote->base, $quote->sale, $quote->discount, $quote->currency, $country, $now],
+        );
+
+        return $last !== null && $last['currency'] === $quote->currency && $last['country'] === $country ? (int) $last['sale_price'] : null;
     }
 
     /** Keep the last price and record why it could not be refreshed. */

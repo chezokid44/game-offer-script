@@ -105,7 +105,7 @@ final class Plugin
                 Schema::install($db);
                 update_option('game_offers_schema', Schema::VERSION);
             }
-            self::$engine = new Engine($db, new WpHttpClient());
+            self::$engine = new Engine($db, new WpMailer(), new WpHttpClient());
         }
 
         return self::$engine;

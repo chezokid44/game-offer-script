@@ -21,7 +21,10 @@ final class EngineFactory
     {
         require_once self::PATH . '/autoload.php';
 
-        return self::$engine ??= new Engine(new JoomlaDatabase(Factory::getContainer()->get(DatabaseInterface::class)));
+        return self::$engine ??= new Engine(
+            new JoomlaDatabase(Factory::getContainer()->get(DatabaseInterface::class)),
+            new JoomlaMailer(),
+        );
     }
 
     public static function timezone(): \DateTimeZone

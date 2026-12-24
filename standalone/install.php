@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-use GameOffers\Engine\Engine;
 use GameOffers\Engine\Format;
 use GameOffers\Engine\Schema;
+use GameOffers\Engine\Settings;
 
 require __DIR__ . '/lib/bootstrap.php';
 
@@ -66,7 +66,7 @@ if ($posted && $problems === []) {
         try {
             $db = App::database($config);
             Schema::install($db);
-            $settings = (new Engine($db))->settings;
+            $settings = new Settings($db);
             $settings->set('admin_user', $input('user'));
             $settings->set('admin_password', password_hash($password, PASSWORD_DEFAULT));
             $settings->set('cron_key', bin2hex(random_bytes(24)));

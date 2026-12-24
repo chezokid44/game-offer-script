@@ -6,7 +6,7 @@
 .go-search { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0 0 1.25rem; }
 .go-search label { font-weight: 600; }
 .go-admin .go-search input[type=text] { flex: 1 1 260px; max-width: 520px; }
-.go-admin input[type=text], .go-admin select { padding: .4rem .6rem; border: 1px solid #8c8f94; border-radius: 4px; font: inherit; }
+.go-admin input:not([type=checkbox], [type=radio]), .go-admin select { padding: .4rem .6rem; border: 1px solid #8c8f94; border-radius: 4px; font: inherit; }
 .go-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .5rem; }
 .go-admin h2 { margin: 0 0 .75rem; font-size: 1.25rem; }
 .go-admin form + h2, .go-admin pre + h2, .go-admin p + h2 { margin-top: 2rem; }
@@ -31,6 +31,7 @@
 .go-match img { width: 80px; height: 37px; border-radius: 3px; }
 .go-field { margin: 1rem 0; }
 .go-field label { display: block; margin-bottom: .25rem; font-weight: 600; }
+.go-admin h3 { margin: 1.75rem 0 0; font-size: 1.05rem; }
 .go-field input, .go-field select { width: 100%; max-width: 520px; box-sizing: border-box; }
 .go-admin p { overflow-wrap: anywhere; }
 .go-warning { margin: 0 0 1.25rem; padding: .75rem 1rem; border-left: 4px solid #b26a00; background: #fff4e0; color: #3b2600; }
