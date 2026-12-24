@@ -86,6 +86,17 @@ final class SteamStore implements Store
         return $this->product($linkOrId, $details['name'], $details['header_image'] ?? '');
     }
 
+    public function genres(string $id): array
+    {
+        $data = Json::decode($this->http->get(self::API . 'appdetails?' . http_build_query([
+            'appids' => $id,
+            'l' => 'en',
+            'filters' => 'genres',
+        ])));
+
+        return array_column($data[$id]['data']['genres'] ?? [], 'description');
+    }
+
     public function prices(array $ids, string $country): array
     {
         // Steam only accepts several IDs at once with this filter.

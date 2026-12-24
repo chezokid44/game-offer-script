@@ -218,7 +218,7 @@ final class EngineTest extends TestCase
 
         $this->engine->settings->set('country', 'GB');
         $response = $this->admin()->submit([
-            'go_action' => 'settings', 'go_country' => 'DE', 'go_interval' => '6', 'go_minimum' => '1', 'go_sort' => 'name', 'go_layout' => 'list',
+            'go_action' => 'settings', 'go_country' => 'DE', 'go_interval' => '6', 'go_minimum' => '1', 'go_sort' => 'name', 'go_layout' => 'list', 'go_per_page' => '12',
         ]);
         self::assertTrue($response->ok);
         self::assertSame('EUR', $this->engine->offers->current()[0]['offers'][0]['currency']);
@@ -402,7 +402,7 @@ final class EngineTest extends TestCase
         }
         self::assertSame('busy', $suggest('Game 201', '4.4.4.4'));
 
-        $save = ['go_action' => 'settings', 'go_country' => 'GB', 'go_interval' => '6', 'go_minimum' => '1', 'go_sort' => 'name', 'go_layout' => 'list'];
+        $save = ['go_action' => 'settings', 'go_country' => 'GB', 'go_interval' => '6', 'go_minimum' => '1', 'go_sort' => 'name', 'go_layout' => 'list', 'go_per_page' => '12'];
         self::assertTrue($this->admin()->submit($save)->ok);
         self::assertNull($suggest('Other', '5.5.5.5'));
         self::assertStringNotContainsString('go_suggest', $this->publicPage());
@@ -417,11 +417,80 @@ final class EngineTest extends TestCase
         $this->engine->checker->checkAll(10);
         $page = fn (array $options = []): string => (new OffersView($this->engine, new DateTimeZone('UTC')))->render($options, []);
         self::assertStringContainsString('go-games go-cards', $page());
-        $save = ['go_action' => 'settings', 'go_country' => 'GB', 'go_interval' => '6', 'go_minimum' => '1', 'go_sort' => 'name'];
+        $save = ['go_action' => 'settings', 'go_country' => 'GB', 'go_interval' => '6', 'go_minimum' => '1', 'go_sort' => 'name', 'go_per_page' => '12'];
         self::assertFalse($this->admin()->submit(['go_layout' => 'x'] + $save)->ok);
         self::assertTrue($this->admin()->submit(['go_layout' => 'list'] + $save)->ok);
         self::assertStringContainsString('go-games go-list', $page(['layout' => '']));
         self::assertStringContainsString('go-games go-cards', $page(['layout' => 'cards']));
+    }
+
+    public function testGenresComeFromTheStoresUnlessTheAdminChoosesThem(): void
+    {
+        $this->http->steam = ['1' => [1000, 500], '2' => [1000, 500], '3' => [1000, 500]];
+        $this->http->gog = ['5' => [1000, 500]];
+        $this->http->genres = ['1' => ['RPG', 'Early Access'], '3' => ['Indie'], '5' => ['Role-playing', 'Fantasy']];
+        $admin = $this->admin();
+        $genres = fn (): array => array_column($this->engine->games->all(), 'genres', 'title');
+        $admin->submit(['go_action' => 'add', 'go_steam' => '1', 'go_title' => 'a']);
+        $admin->submit(['go_action' => 'add', 'go_steam' => '2', 'go_gog' => '5', 'go_title' => 'b']);
+        $admin->submit(['go_action' => 'add', 'go_steam' => '3', 'go_title' => 'c', 'go_genres' => ['Puzzle', ['x']], 'go_genres_other' => ' rpg, Cosy  farm,,puzzle']);
+        self::assertSame(['a' => ['RPG'], 'b' => ['Fantasy', 'RPG'], 'c' => ['Cosy farm', 'Puzzle', 'RPG']], $genres());
+
+        $id = array_key_last($this->engine->games->all());
+        self::assertStringContainsString('value="Cosy farm" checked', $admin->page(['go_view' => 'edit', 'go_id' => (string) $id]));
+        self::assertStringNotContainsString('fill_genres', $admin->page([]));
+        $save = ['go_action' => 'save', 'go_id' => (string) $id, 'go_title' => 'c', 'go_steam' => '3'];
+        self::assertTrue($admin->submit($save)->ok);
+        self::assertSame([], $genres()['c']);
+        self::assertStringContainsString('Fill in missing genres (1)', $admin->page([]));
+
+        $this->http->failing = 'store.steampowered.com';
+        self::assertFalse($admin->submit(['go_action' => 'fill_genres'])->ok);
+        $this->http->failing = '';
+        self::assertTrue($admin->submit(['go_action' => 'fill_genres'])->ok);
+        self::assertSame(['a' => ['RPG'], 'b' => ['Fantasy', 'RPG'], 'c' => ['Indie']], $genres());
+
+        $this->engine->games->delete($id);
+        self::assertSame([], $this->db->select('SELECT * FROM test_go_genres WHERE game_id = ?', [$id]));
+    }
+
+    public function testVisitorsFilterByGenreAndMoveBetweenPages(): void
+    {
+        foreach (range(1, 7) as $i) {
+            $this->http->steam[(string) $i] = [1000, $i === 7 ? 1000 : 500];
+            $id = $this->add(['steam' => (string) $i], "Game $i");
+            $this->engine->genres->save($id, match (true) {
+                $i === 7 => ['Racing'],
+                $i % 2 === 0 => ['RPG', '<b>'],
+                default => ['Action'],
+            });
+        }
+        $this->engine->checker->checkAll(10);
+        $this->engine->settings->set('per_page', '2');
+        $shown = function (array $query, array $options = []): array {
+            preg_match_all('~go-title">Game (\d)<~', (new OffersView($this->engine, new DateTimeZone('UTC')))->render($options, $query), $m);
+
+            return array_map(intval(...), $m[1]);
+        };
+        self::assertSame([1, 2], $shown([]));
+        self::assertSame([5, 6], $shown(['go_page' => '3']));
+        self::assertSame([5, 6], $shown(['go_page' => '99']));
+        self::assertSame([1, 2], $shown(['go_page' => ['x']]));
+        self::assertSame([2, 4], $shown(['go_genre' => 'rpg']));
+        self::assertSame([6], $shown(['go_genre' => 'RPG', 'go_page' => '2']));
+        self::assertSame([], $shown(['go_genre' => 'Racing']));
+        self::assertSame([1, 2], $shown(['go_genre' => 'Unknown']));
+        self::assertSame([1, 2], $shown(['go_genre' => 'RPG'], ['filters' => false]));
+        self::assertSame([1, 2, 3, 4, 5, 6], $shown([], ['per_page' => '0']));
+        self::assertSame([1, 2, 3, 4, 5, 6], $shown([], ['layout' => 'list']));
+        self::assertSame([5], $shown(['go_page' => '2'], ['per_page' => '4', 'limit' => 5]));
+
+        $html = $this->publicPage(['go_genre' => 'RPG', 'go_page' => '2', 'x' => '1']);
+        self::assertStringNotContainsString('<b>', $html);
+        self::assertStringNotContainsString('go_genre=Racing', $html, 'nothing in that genre is on offer');
+        self::assertStringContainsString('?go_page=1&amp;go_genre=RPG&amp;x=1', $html);
+        self::assertStringContainsString('?go_genre=Action&amp;x=1"', $html, 'another genre starts at its first page');
+        self::assertStringContainsString('None of our tracked Racing games', $this->publicPage(['go_genre' => 'Racing']));
     }
 
     public function testEmailsAreOffUntilTurnedOnAndEachKindHasItsOwnSwitch(): void

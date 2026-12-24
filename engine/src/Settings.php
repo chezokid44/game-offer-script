@@ -10,6 +10,8 @@ final class Settings
     public const SORTS = ['discount' => 'Biggest discount', 'price' => 'Lowest price', 'name' => 'Name'];
     public const LAYOUTS = ['cards' => 'Cards', 'list' => 'List'];
 
+    public const MAX_PER_PAGE = 200;
+
     /** Row holding the check lock. Schema creates it. */
     public const LOCK = 'check_lock';
 
@@ -19,6 +21,7 @@ final class Settings
         'min_discount' => '1',
         'sort' => 'discount',
         'layout' => 'cards',
+        'per_page' => '12',
         'suggestions' => '1',
     ];
 
@@ -75,6 +78,12 @@ final class Settings
     public function layout(): string
     {
         return $this->get('layout');
+    }
+
+    /** Cards on each page, or 0 for all of them on one. */
+    public function perPage(): int
+    {
+        return (int) $this->get('per_page');
     }
 
     /** Take the check lock for $seconds. Returns a token for unlock(), or null when it is held. */

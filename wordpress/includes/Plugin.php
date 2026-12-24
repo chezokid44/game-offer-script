@@ -16,7 +16,7 @@ final class Plugin
     public const PAGE = 'game-offers';
     private const CRON = 'game_offers_check';
     private const CAPABILITY = 'manage_options';
-    private const DEFAULTS = ['store' => '', 'sort' => '', 'limit' => 0, 'layout' => '', 'filters' => true];
+    private const DEFAULTS = ['store' => '', 'sort' => '', 'limit' => 0, 'layout' => '', 'per_page' => '', 'filters' => true];
 
     private static string $file;
     private static ?Engine $engine = null;

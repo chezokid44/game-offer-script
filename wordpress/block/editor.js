@@ -1,7 +1,7 @@
 ( function ( wp ) {
 	const el = wp.element.createElement;
 	const { InspectorControls, useBlockProps } = wp.blockEditor;
-	const { Disabled, PanelBody, RangeControl, SelectControl, ToggleControl } = wp.components;
+	const { Disabled, PanelBody, RangeControl, SelectControl, TextControl, ToggleControl } = wp.components;
 
 	function edit( { attributes, setAttributes } ) {
 		const select = ( label, name, options ) =>
@@ -31,6 +31,17 @@
 						[ 'name', 'Name' ],
 					] ),
 					select( 'Layout', 'layout', [ [ '', 'Use the site setting' ], [ 'cards', 'Cards' ], [ 'list', 'List' ] ] ),
+					el( TextControl, {
+						label: 'Cards on each page',
+						help: 'Leave empty to use the site setting. Enter 0 to put every card on one page.',
+						type: 'number',
+						min: 0,
+						max: 200,
+						value: attributes.per_page,
+						onChange: ( value ) => setAttributes( { per_page: value } ),
+						__next40pxDefaultSize: true,
+						__nextHasNoMarginBottom: true,
+					} ),
 					el( RangeControl, {
 						label: 'Most games to show (0 for all)',
 						value: attributes.limit,

@@ -13,6 +13,7 @@
 		"sort": { "type": "string", "default": "" },
 		"limit": { "type": "integer", "default": 0 },
 		"layout": { "type": "string", "default": "" },
+		"per_page": { "type": "string", "default": "" },
 		"filters": { "type": "boolean", "default": true }
 	},
 	"editorScript": "game-offers-block",

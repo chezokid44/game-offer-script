@@ -40,9 +40,10 @@ Needs WordPress 7.0 or newer.
 2. Open **Game Offers** in the admin menu and add your games.
 3. Add the **Game Offers** block to a page, or use the shortcode:
 
-   `[game_offers store="steam" sort="price" limit="6" layout="list" filters="no"]`
+   `[game_offers store="steam" sort="price" limit="6" layout="cards" per_page="3" filters="no"]`
 
    Every option can be left out. `sort` is `discount`, `price` or `name`; `layout` is `cards` or `list`.
+   `per_page` is how many cards go on each page, and `limit` is the most games to show in all.
    Without them, the choices in **Settings** are used.
 
 WordPress only runs scheduled work when someone visits. For a quiet site, **Settings**
@@ -79,6 +80,20 @@ version (WordPress and Joomla). After that, updates work as described above.
 
 Choose how the offers look with **Show offers as** in **Settings**. A WordPress block,
 shortcode or Joomla module can have its own choice, which is then used instead.
+
+With cards, **Cards on each page** in **Settings** sets how many to show before visitors get
+page links. It starts at 12, and 0 puts every card on one page. A block, shortcode or module
+can have its own number. A list always shows everything on one page.
+
+## Genres
+
+Visitors can choose a genre above the offers to see only the games in it. Only genres with a
+game on offer are listed.
+
+A new game gets its genres from Steam, or from GOG if Steam has none. To change them, choose
+**Edit** next to the game, tick the ones you want and type any others under **Other genres**.
+For games added before version 0.1.9, choose **Fill in missing genres** above the game list.
+Genres you have set are never replaced.
 
 ## Suggestions from visitors
 
