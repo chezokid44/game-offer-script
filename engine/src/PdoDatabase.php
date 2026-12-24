@@ -53,6 +53,18 @@ final class PdoDatabase implements Database
         return (int) $this->pdo->lastInsertId();
     }
 
+    public function transaction(callable $work): void
+    {
+        $this->pdo->beginTransaction();
+        try {
+            $work();
+            $this->pdo->commit();
+        } catch (\Throwable $e) {
+            $this->pdo->rollBack();
+            throw $e;
+        }
+    }
+
     /** @param list<int|string|null> $params */
     private function run(\PDOStatement $statement, array $params): void
     {

@@ -674,6 +674,154 @@ final class EngineTest extends TestCase
         self::assertStringContainsString('[mail fields]', $admin->page(['go_view' => 'email']));
     }
 
+    public function testBackupMovesEverythingToAnotherSite(): void
+    {
+        $this->fillSite();
+        $file = $this->engine->backup->create();
+        foreach (['secret', '1.1.1.1', 'mail.example', 'old-site.example'] as $private) {
+            self::assertStringNotContainsString($private, $file);
+        }
+        $games = $this->engine->games->all();
+        $history = $this->engine->games->priceHistory();
+        sort($history);
+
+        // Another site, with data of its own.
+        Schema::uninstall($this->db);
+        Schema::install($this->db);
+        $this->engine = new Engine($this->db, $this->mailer, $this->http, pauseMs: 0);
+        $this->http->steam['99'] = [1000, 900];
+        $this->add(['steam' => '99'], 'Already here');
+        $this->engine->settings->set('admin_password', 'theirs');
+        $this->engine->settings->set('genres', '["Old"]');
+        $this->engine->checker->checkAll(10);
+
+        $response = $this->restore($file);
+        self::assertTrue($response->ok, $response->message);
+        self::assertStringContainsString('with 2 games.', $response->message);
+        self::assertStringContainsString('Email settings', $response->message);
+        $comparable = static fn (array $games): array => array_map(static function (array $game): array {
+            foreach ($game['listings'] as &$listing) {
+                unset($listing['id'], $listing['game_id']);
+            }
+            unset($game['id'], $listing);
+            $game['created_at'] = (int) $game['created_at'];
+
+            return $game;
+        }, array_values($games));
+        self::assertSame($comparable($games), $comparable($this->engine->games->all()));
+        $restored = $this->engine->games->priceHistory();
+        sort($restored);
+        self::assertSame($history, $restored);
+        self::assertSame([true, false], array_column($this->engine->games->genreChecks(), 'by_admin'));
+        self::assertSame(['Half-Life 3 – 100% "real"?'], array_column($this->engine->suggestions->all(), 'text'));
+        $settings = $this->engine->settings;
+        self::assertSame(['DE', 'price', '5', 'me@example.com'], [$settings->country(), $settings->sort(), $settings->get('per_page'), $settings->get('email_to')]);
+        self::assertSame('https://site.example/admin?page=x', $settings->get('email_admin_url'));
+        self::assertSame('theirs', $settings->get('admin_password'));
+        self::assertNotContains('Old', $this->engine->genres->names());
+        self::assertNotContains('Racing', $this->engine->genres->names());
+        self::assertTrue($this->engine->affiliates->isEnabled($this->engine->stores['gog']));
+        self::assertSame(['Both'], array_column($this->engine->offers->current(), 'title'));
+        self::assertSame(2, $this->engine->checker->checkAll(10)->checked, 'the lock was given back');
+    }
+
+    public function testRestoreChangesNothingUnlessTheFileIsGoodAndTheAdminConfirms(): void
+    {
+        $this->fillSite();
+        $good = $this->engine->backup->create();
+        $damage = static function (callable $change) use ($good): string {
+            $data = json_decode($good, true);
+            $change($data);
+
+            return json_encode($data, JSON_THROW_ON_ERROR);
+        };
+        $refused = [
+            '', 'null', '{}', substr($good, 0, -20),
+            $damage(static function (array &$d): void { $d['version'] = 2; }),
+            $damage(static function (array &$d): void { unset($d['games']); }),
+            $damage(static function (array &$d): void { $d['games'][] = $d['games'][0]; }),
+            $damage(static function (array &$d): void { $d['games'][0]['title'] = ' '; }),
+            $damage(static function (array &$d): void { $d['games'][0]['listings'] = []; }),
+            $damage(static function (array &$d): void { $d['games'][0]['listings']['epic'] = $d['games'][0]['listings']['steam']; }),
+            $damage(static function (array &$d): void { $d['games'][0]['listings']['steam']['url'] = 'https://evil.example/'; }),
+            $damage(static function (array &$d): void { $d['games'][0]['listings']['steam']['sale_price'] = '5'; }),
+            $damage(static function (array &$d): void { $d['games'][0]['listings']['steam']['history'][0][3] = '<b>'; }),
+            $damage(static function (array &$d): void { $d['settings']['country'] = 'XX'; }),
+            $damage(static function (array &$d): void { $d['settings']['genres'] = '{'; }),
+            $damage(static function (array &$d): void { $d['settings']['genres_replaced'] = '{"a":["b"]}'; }),
+            $damage(static function (array &$d): void { $d['settings']['affiliate_link_gog'] = 'javascript:alert(1)'; }),
+        ];
+        $this->engine->settings->set('sort', 'name');
+        $before = $this->engine->games->all();
+        foreach ($refused as $i => $file) {
+            $response = $this->restore($file);
+            self::assertFalse($response->ok, "file $i was accepted");
+            self::assertStringContainsString('Nothing was changed.', $response->message);
+        }
+        self::assertFalse($this->restore($good, confirm: false)->ok);
+        self::assertFalse($this->admin()->submit(['go_action' => 'restore', 'go_replace' => '1'])->ok);
+        $lock = $this->engine->settings->lock(60);
+        self::assertStringContainsString('being checked', $this->restore($good)->message);
+        $this->engine->settings->unlock($lock);
+
+        // A failure halfway puts back what was already deleted.
+        try {
+            $this->db->transaction(function (): void {
+                $this->engine->games->replaceAll([]);
+                throw new RuntimeException('stop');
+            });
+        } catch (RuntimeException) {
+        }
+        self::assertSame($before, $this->engine->games->all());
+        self::assertSame('name', $this->engine->settings->sort());
+
+        // Settings that this version does not know, and times from a fast clock, do no harm.
+        self::assertTrue($this->restore($damage(static function (array &$d): void {
+            $d['settings']['admin_password'] = 'stolen';
+            $d['games'][0]['listings']['steam']['checked_at'] = time() + 99999;
+        }))->ok);
+        self::assertSame('secret', $this->engine->settings->get('admin_password'));
+        self::assertLessThanOrEqual(time(), array_values($this->engine->games->all())[0]['listings']['steam']['attempted_at']);
+    }
+
+    private function fillSite(): void
+    {
+        $this->http->steam = ['1' => [2000, 1500], '2' => [1000, 1000]];
+        $this->http->gog = ['5' => [2000, 1000]];
+        $settings = $this->engine->settings;
+        foreach (['country' => 'DE', 'sort' => 'price', 'per_page' => '5', 'admin_password' => 'secret', 'smtp_password' => 'secret', 'smtp_host' => 'mail.example'] as $name => $value) {
+            $settings->set($name, $value);
+        }
+        $this->engine->alerts->save(true, true, 'me@example.com', 'https://old-site.example/');
+        $this->engine->affiliates->save($this->engine->stores['gog'], true, 'https://af.gog.com/?as=123');
+        $both = $this->engine->games->add('Both', [
+            new Product('steam', '1', 'Steam™ 1', 'https://store.steampowered.com/app/1/', 'https://img.example/1.jpg?a=1&b=%20'),
+            new Product('gog', '5', 'GOG 5', 'https://www.gog.com/en/game/gog_5'),
+        ]);
+        $paused = $this->engine->games->add('Zz paused', [new Product('steam', '2', 'Steam 2', 'https://store.steampowered.com/app/2/')]);
+        $this->engine->genres->remove('Racing');
+        $this->engine->genres->save($both, ['RPG', 'Köln']);
+        $this->engine->checker->checkAll(10);
+        $this->http->steam['1'] = [2000, 1200];
+        $this->engine->checker->checkAll(10);
+        $this->engine->games->setActive($paused, false);
+        $this->engine->suggestions->submit(['go_suggest' => 'Half-Life 3 – 100% "real"?'], '1.1.1.1');
+    }
+
+    private function restore(string $file, bool $confirm = true): AdminResponse
+    {
+        $path = (string) tempnam(sys_get_temp_dir(), 'go');
+        file_put_contents($path, $file);
+        try {
+            return $this->admin()->submit(
+                ['go_action' => 'restore'] + ($confirm ? ['go_replace' => '1'] : []),
+                ['go_backup' => ['error' => UPLOAD_ERR_OK, 'tmp_name' => $path]],
+            );
+        } finally {
+            unlink($path);
+        }
+    }
+
     /** @param array<string, mixed> $query */
     private function publicPage(array $query = []): string
     {

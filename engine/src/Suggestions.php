@@ -108,6 +108,22 @@ final class Suggestions
         $this->db->execute("DELETE FROM {$this->table} WHERE id = ?", [$id]);
     }
 
+    /**
+     * The visitors are left out, because each site tells them apart in its own way.
+     *
+     * @param list<array{text: string, created_at: int}> $suggestions
+     */
+    public function replaceAll(array $suggestions): void
+    {
+        $this->db->execute("DELETE FROM {$this->table}");
+        foreach ($suggestions as $suggestion) {
+            $this->db->execute(
+                "INSERT INTO {$this->table} (text, visitor, created_at) VALUES (?, '', ?)",
+                [$suggestion['text'], $suggestion['created_at']],
+            );
+        }
+    }
+
     /** Tells visitors apart without saving their IP address. */
     private function visitor(string $address): string
     {

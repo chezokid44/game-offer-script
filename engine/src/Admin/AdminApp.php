@@ -31,8 +31,11 @@ final class AdminApp
     {
     }
 
-    /** @param array<string, mixed> $post unslashed */
-    public function submit(array $post): AdminResponse
+    /**
+     * @param array<string, mixed> $post unslashed
+     * @param array<string, mixed> $files PHP's own $_FILES
+     */
+    public function submit(array $post, array $files = []): AdminResponse
     {
         $id = (int) self::text($post, 'go_id');
         $back = [];
@@ -104,6 +107,14 @@ final class AdminApp
                     $this->engine->genres->remove($this->genre($post));
 
                     return new AdminResponse('Genre deleted.', true, $back);
+                case 'backup':
+                    $now = new \DateTimeImmutable('now', $this->host->timezone());
+
+                    return AdminResponse::file('game-offers-backup-' . $now->format('Y-m-d-Hi') . '.json', $this->engine->backup->create());
+                case 'restore':
+                    $back = ['go_view' => 'backup'];
+
+                    return $this->restore($post, $files['go_backup'] ?? null);
                 case 'pause':
                     $this->engine->games->setActive($id, false);
 
@@ -140,6 +151,7 @@ final class AdminApp
             'delete' => $this->deletePage($id),
             'email' => $this->emailPage(),
             'settings' => $this->settingsPage(),
+            'backup' => $this->backupPage(),
             default => $this->gamesPage(),
         };
         $tabs = '';
@@ -150,6 +162,7 @@ final class AdminApp
             'suggestions' => 'Suggestions' . ($waiting === 0 ? '' : " ($waiting)"),
             'email' => 'Email settings',
             'settings' => 'Settings',
+            'backup' => 'Backup',
         ];
         $tab = match (true) {
             $view === 'add' && self::suggestion($query) !== [] => 'suggestions',
@@ -349,6 +362,46 @@ final class AdminApp
         }
 
         return new AdminResponse($message, true, ['go_view' => 'email']);
+    }
+
+    /** @param array<string, mixed> $post */
+    private function restore(array $post, mixed $upload): AdminResponse
+    {
+        $error = is_array($upload) ? $upload['error'] : UPLOAD_ERR_NO_FILE;
+        if ($error === UPLOAD_ERR_NO_FILE) {
+            throw new UserError('Choose a backup file first.');
+        }
+        if ($error === UPLOAD_ERR_INI_SIZE) {
+            throw new UserError('That file is larger than this server accepts, which is ' . self::uploadLimit() . '. Ask your host to raise the limit.');
+        }
+        if ($error !== UPLOAD_ERR_OK) {
+            throw new UserError('The file did not arrive in one piece. Try again.');
+        }
+        if (self::text($post, 'go_replace') !== '1') {
+            throw new UserError('Tick the box to confirm that the backup may replace what is on this site. Nothing was changed.');
+        }
+        $restored = $this->engine->backup->restore((string) file_get_contents($upload['tmp_name']));
+        $alerts = $this->engine->alerts;
+        $suggestions = $alerts->isOn(EmailAlerts::SUGGESTIONS);
+        $prices = $alerts->isOn(EmailAlerts::PRICES);
+        // Links in emails must lead to this site, not the one the backup came from.
+        $alerts->save($suggestions, $prices, $alerts->savedRecipient(), $this->host->fullUrl());
+
+        return new AdminResponse(
+            'Backup from ' . Format::time($restored['created_at'], $this->host->timezone()) . ' restored, with '
+            . $restored['games'] . ($restored['games'] === 1 ? ' game.' : ' games.')
+            . ($restored['games'] === 0 ? '' : ' Choose Check all prices now to bring the prices up to date.')
+            . ($suggestions || $prices ? ' Email alerts are on, so send a test from Email settings to see that they work from this site.' : ''),
+        );
+    }
+
+    /** The largest file this server takes, such as "2M". */
+    private static function uploadLimit(): string
+    {
+        $limits = array_filter([ini_get('upload_max_filesize'), ini_get('post_max_size')], static fn (string|false $limit): bool => (int) $limit > 0);
+        usort($limits, static fn (string $a, string $b): int => ini_parse_quantity($a) <=> ini_parse_quantity($b));
+
+        return ($limits[0] ?? 'unlimited') . (ctype_alpha(substr($limits[0] ?? 'B', -1)) ? 'B' : ' bytes');
     }
 
     /** @return array<string, Store> */
@@ -702,6 +755,26 @@ final class AdminApp
             . ($lastRun === 0 ? 'never' : Format::html(Format::time($lastRun, $this->host->timezone()))) . '.</p>'
             . $this->host->scheduleHelp()
             . $this->updateSection();
+    }
+
+    private function backupPage(): string
+    {
+        $games = count($this->engine->games->all());
+        $waiting = $this->engine->suggestions->count();
+        $now = $games . ($games === 1 ? ' game' : ' games') . ' and ' . $waiting . ($waiting === 1 ? ' suggestion' : ' suggestions');
+
+        return '<h2>Download a backup</h2>'
+            . '<p>One file with your games, price history, genres, waiting suggestions and settings. It can be restored on the standalone, WordPress and Joomla versions.</p>'
+            . '<p>Logins, passwords and the mail server are not in the file. Your affiliate link and the address for email alerts are, so keep it private.</p>'
+            . '<form method="post" action="' . $this->url() . '">' . $this->host->tokenField()
+            . '<p><button class="button button-primary btn btn-primary" name="go_action" value="backup">Download backup</button></p></form>'
+            . '<h2>Restore a backup</h2>'
+            . "<p class=\"go-warning\">This replaces everything on this site, which now has <strong>$now</strong>. It cannot be undone, so download a backup of this site first if you may want it back.</p>"
+            . '<form method="post" action="' . $this->url() . '" enctype="multipart/form-data">' . $this->host->tokenField()
+            . '<p class="go-field"><label for="go-backup">Backup file</label><input type="file" id="go-backup" name="go_backup" accept=".json" required>'
+            . '<small>This server takes files of up to ' . self::uploadLimit() . '.</small></p>'
+            . '<p><label><input type="checkbox" name="go_replace" value="1" required> Replace the games, prices, suggestions and settings on this site</label></p>'
+            . '<p><button class="button btn btn-danger go-danger" name="go_action" value="restore">Restore backup</button></p></form>';
     }
 
     private function emailPage(): string

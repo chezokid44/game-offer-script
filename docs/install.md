@@ -131,6 +131,32 @@ pages say why. That email is not sent again.
 
 If your site moves to another address, save **Email settings** again so that the links in the emails are right.
 
+## Backup and moving to another site
+
+The **Backup** tab downloads one file with your games, price history, genres, waiting
+suggestions and settings. The file works on all three versions, so you can move from the
+standalone version to WordPress or Joomla, or the other way round.
+
+1. On the old site, open **Backup** and choose **Download backup**.
+2. Install Game Offers on the new site. It should be the same version or newer.
+3. There, open **Backup**, choose the file, tick the box and choose **Restore backup**.
+4. Choose **Check all prices now** on the **Games** tab. Offers stay hidden while their prices are more than 24 hours old.
+
+Restoring replaces everything Game Offers has on that site. It does not add to it, and it
+cannot be undone, so download a backup of that site first if you may want it back. If the file
+cannot be used, nothing changes.
+
+After a restore that worked you land on the **Games** tab. If you are still on **Backup**, it
+did not go through, and the message at the top says why.
+
+Some things belong to one site and are not in the file:
+
+- the standalone version's login, cron job address, automatic update choice, **Send emails from** address and mail server, with its password
+- on WordPress and Joomla, the blocks, shortcodes and modules that show the offers
+
+The file does hold your affiliate link and the address that email alerts go to, so keep it
+private. If alerts are on, open **Email settings** on the new site and send a test.
+
 ## Affiliate links
 
 In **Settings, Affiliate links**, tick the box for GOG and paste your affiliate link.

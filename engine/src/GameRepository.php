@@ -133,6 +133,61 @@ final class GameRepository
         $this->db->execute("DELETE FROM {$this->games} WHERE id = ?", [$id]);
     }
 
+    /**
+     * Every price change, oldest first.
+     *
+     * @return array<int, list<array{int, int, int, string, string, int}>> by listing ID:
+     *         normal price, sale price, discount, currency, country and time
+     */
+    public function priceHistory(): array
+    {
+        $result = [];
+        foreach ($this->db->select("SELECT * FROM {$this->prices} ORDER BY id") as $row) {
+            $result[(int) $row['listing_id']][] = [
+                (int) $row['base_price'], (int) $row['sale_price'], (int) $row['discount'],
+                $row['currency'], $row['country'], (int) $row['checked_at'],
+            ];
+        }
+
+        return $result;
+    }
+
+    /** @param list<array<string, mixed>> $games as Backup reads them */
+    public function replaceAll(array $games): void
+    {
+        foreach ([$this->prices, $this->listings, $this->genres, $this->genreChecks, $this->games] as $table) {
+            $this->db->execute("DELETE FROM $table");
+        }
+        foreach ($games as $game) {
+            $this->db->execute(
+                "INSERT INTO {$this->games} (title, cover_url, active, created_at) VALUES (?, ?, ?, ?)",
+                [$game['title'], $game['cover_url'], (int) $game['active'], $game['created_at']],
+            );
+            $id = $this->db->lastInsertId();
+            $this->setGenres($id, $game['genres']);
+            $this->saveGenreCheck($id, $game['genres_by_admin'], $game['genres_checked_at']);
+            foreach ($game['listings'] as $store => $listing) {
+                $this->db->execute(
+                    "INSERT INTO {$this->listings} (game_id, store, store_id, title, url, base_price, sale_price, discount, currency, country, attempted_at, checked_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    [
+                        $id, $store, $listing['store_id'], $listing['title'], $listing['url'], $listing['base_price'], $listing['sale_price'],
+                        $listing['discount'], $listing['currency'], $listing['country'], $listing['checked_at'], $listing['checked_at'],
+                    ],
+                );
+                $listingId = $this->db->lastInsertId();
+                // Many rows at a time, because a long history is slow to add one by one.
+                foreach (array_chunk($listing['history'], 100) as $rows) {
+                    $this->db->execute(
+                        "INSERT INTO {$this->prices} (listing_id, base_price, sale_price, discount, currency, country, checked_at) VALUES "
+                        . implode(', ', array_fill(0, count($rows), '(?, ?, ?, ?, ?, ?, ?)')),
+                        array_merge(...array_map(static fn (array $row): array => [$listingId, ...$row], $rows)),
+                    );
+                }
+            }
+        }
+    }
+
     /** Make every price due for a check. */
     public function expireAll(): void
     {

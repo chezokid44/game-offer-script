@@ -43,6 +43,18 @@ final class WpdbDatabase implements Database
         return (int) $this->wpdb->insert_id;
     }
 
+    public function transaction(callable $work): void
+    {
+        $this->execute('START TRANSACTION');
+        try {
+            $work();
+            $this->execute('COMMIT');
+        } catch (\Throwable $e) {
+            $this->wpdb->query('ROLLBACK');
+            throw $e;
+        }
+    }
+
     /** @param list<int|string|null> $params */
     private function prepare(string $sql, array $params): string
     {

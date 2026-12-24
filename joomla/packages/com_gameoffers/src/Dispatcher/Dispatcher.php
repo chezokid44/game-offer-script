@@ -30,7 +30,8 @@ class Dispatcher extends ComponentDispatcher
                 $this->app->enqueueMessage($this->app->getLanguage()->_('JINVALID_TOKEN'), 'error');
                 $this->app->redirect($host->url());
             }
-            $response = $admin->submit($_POST);
+            $response = $admin->submit($_POST, $_FILES);
+            $response->sendFile();
             if ($response->message !== '') {
                 $this->app->enqueueMessage(htmlspecialchars($response->message), $response->ok ? 'success' : 'error');
             }
