@@ -92,8 +92,17 @@ game on offer are listed.
 
 A new game gets its genres from Steam, or from GOG if Steam has none. To change them, choose
 **Edit** next to the game, tick the ones you want and type any others under **Other genres**.
-For games added before version 0.1.9, choose **Fill in missing genres** above the game list.
-Genres you have set are never replaced.
+
+The **Genres** tab holds the list itself. Add a genre there, or choose **Edit** next to one to
+rename it and tick the games in it. Renaming to a genre that already exists merges the two.
+Updates from the stores follow your changes: a renamed genre keeps your name, and a deleted one
+does not come back.
+
+**Update genres from the stores**, above the game list, looks every game up again and adds any
+genres it does not have yet. It never removes one, and it leaves games alone once you have
+changed their genres yourself. To hand a game back to the stores, untick all its genres, save
+it and update again. A long list can take more than one go; the message says when to choose the
+button again.
 
 ## Suggestions from visitors
 

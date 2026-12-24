@@ -88,8 +88,22 @@ final class AdminApp
                     $result = $this->engine->checker->checkAll(self::BUDGET);
 
                     return new AdminResponse($result->summary(), !$result->busy && $result->errors === []);
-                case 'fill_genres':
-                    return $this->fillGenres();
+                case 'update_genres':
+                    return $this->updateGenres();
+                case 'genre_add':
+                    $back = ['go_view' => 'genres'];
+                    $name = $this->engine->genres->add(self::text($post, 'go_name'));
+
+                    return new AdminResponse("\"$name\" added. Choose the games in it below.", true, ['go_view' => 'genre', 'go_genre' => $name]);
+                case 'genre_save':
+                    $back = ['go_view' => 'genre', 'go_genre' => self::text($post, 'go_genre')];
+
+                    return $this->saveGenre($post);
+                case 'genre_delete':
+                    $back = ['go_view' => 'genres'];
+                    $this->engine->genres->remove($this->genre($post));
+
+                    return new AdminResponse('Genre deleted.', true, $back);
                 case 'pause':
                     $this->engine->games->setActive($id, false);
 
@@ -119,6 +133,9 @@ final class AdminApp
         $body = match ($view) {
             'add' => $this->addPage(self::text($query, 'go_q'), self::suggestion($query)),
             'suggestions' => $this->suggestionsPage(),
+            'genres' => $this->genresPage(),
+            'genre' => $this->genrePage($this->engine->genres->match(self::text($query, 'go_genre'))),
+            'genre_delete' => $this->genreDeletePage($this->engine->genres->match(self::text($query, 'go_genre'))),
             'edit' => $this->editPage($id),
             'delete' => $this->deletePage($id),
             'email' => $this->emailPage(),
@@ -129,12 +146,14 @@ final class AdminApp
         $waiting = $this->engine->suggestions->count();
         $labels = [
             '' => 'Games',
+            'genres' => 'Genres',
             'suggestions' => 'Suggestions' . ($waiting === 0 ? '' : " ($waiting)"),
             'email' => 'Email settings',
             'settings' => 'Settings',
         ];
         $tab = match (true) {
             $view === 'add' && self::suggestion($query) !== [] => 'suggestions',
+            str_starts_with($view, 'genre') => 'genres',
             isset($labels[$view]) => $view,
             default => '',
         };
@@ -219,15 +238,41 @@ final class AdminApp
         return new AdminResponse('Game saved. ' . $result->summary(), !$result->busy && $result->errors === []);
     }
 
-    private function fillGenres(): AdminResponse
+    /** @param array<string, mixed> $post */
+    private function saveGenre(array $post): AdminResponse
     {
-        ['filled' => $filled, 'left' => $left, 'problem' => $problem] = $this->engine->genres->fillMissing(self::BUDGET);
-        $message = 'Genres added to ' . $filled . ($filled === 1 ? ' game.' : ' games.');
+        $old = $this->genre($post);
+        if (self::text($post, 'go_name') === '') {
+            throw new UserError('The name cannot be empty.');
+        }
+        $ticked = $post['go_games'] ?? [];
+        $ids = array_map(intval(...), array_filter(is_array($ticked) ? $ticked : [], is_string(...)));
+        // Before renaming, so that a merge keeps the games that are only in the other genre.
+        $this->engine->genres->assign($old, array_values($ids));
+        $name = $this->engine->genres->rename($old, self::text($post, 'go_name'));
+
+        return new AdminResponse("\"$name\" saved.", true, ['go_view' => 'genres']);
+    }
+
+    /** @param array<string, mixed> $post */
+    private function genre(array $post): string
+    {
+        return $this->engine->genres->match(self::text($post, 'go_genre')) ?? throw new UserError('That genre no longer exists.');
+    }
+
+    private function updateGenres(): AdminResponse
+    {
+        ['changed' => $changed, 'kept' => $kept, 'left' => $left, 'problem' => $problem] = $this->engine->genres->update(self::BUDGET);
+        $games = static fn (int $count): string => $count . ($count === 1 ? ' game' : ' games');
+        $message = $changed === 0 ? 'No new genres were found.' : 'New genres were added to ' . $games($changed) . '.';
         if ($problem !== '') {
-            $message .= " $problem";
+            $message = ($changed === 0 ? '' : "$message ") . 'The update stopped early. ' . rtrim($problem, '.') . '.';
         }
         if ($left > 0) {
-            $message .= " $left still " . ($left === 1 ? 'has' : 'have') . ' none. Try again, or choose Edit to set them yourself.';
+            $message .= ' ' . $games($left) . ' still to do. Choose Update genres again to carry on.';
+        }
+        if ($kept > 0) {
+            $message .= ' ' . $games($kept) . ' kept the genres you chose.';
         }
 
         return new AdminResponse($message, $problem === '');
@@ -325,9 +370,7 @@ final class AdminApp
         }
 
         $rows = '';
-        $missing = 0;
         foreach ($games as $game) {
-            $missing += $game['genres'] === [] ? 1 : 0;
             $rows .= $this->gameRow($game);
         }
         $count = count($games);
@@ -335,8 +378,7 @@ final class AdminApp
         return $html . '<div class="go-bar"><h2>' . $count . ($count === 1 ? ' game' : ' games') . '</h2>'
             . '<form method="post" action="' . $this->url() . '">' . $this->host->tokenField()
             . '<button class="button btn btn-secondary" name="go_action" value="check_all">Check all prices now</button>'
-            . ($missing === 0 ? '' : '<button class="button btn btn-secondary" name="go_action" value="fill_genres">Fill in missing genres (' . $missing . ')</button>')
-            . '</form></div>'
+            . '<button class="button btn btn-secondary" name="go_action" value="update_genres">Update genres from the stores</button></form></div>'
             . '<table class="go-table"><thead><tr><th scope="col">Game</th><th scope="col">Prices</th><th scope="col">Actions</th></tr></thead>'
             . "<tbody>$rows</tbody></table>";
     }
@@ -395,6 +437,60 @@ final class AdminApp
         }
 
         return $html;
+    }
+
+    private function genresPage(): string
+    {
+        $games = $this->engine->games->all();
+        $rows = '';
+        foreach ($this->engine->genres->names() as $name) {
+            $count = count(array_filter($games, static fn (array $game): bool => in_array($name, $game['genres'], true)));
+            $text = Format::html($name);
+            $rows .= "<tr><td><strong>$text</strong></td><td>" . ($count === 0 ? 'No games' : $count . ($count === 1 ? ' game' : ' games'))
+                . '</td><td><div class="go-actions"><a href="' . $this->url(['go_view' => 'genre', 'go_genre' => $name]) . "\" aria-label=\"Edit $text\">Edit</a>"
+                . '<a class="go-delete" href="' . $this->url(['go_view' => 'genre_delete', 'go_genre' => $name]) . "\" aria-label=\"Delete $text\">Delete</a></div></td></tr>";
+        }
+
+        return '<form method="post" action="' . $this->url() . '" class="go-search">' . $this->host->tokenField()
+            . '<label for="go-name">Add a genre</label><input type="text" id="go-name" name="go_name" maxlength="' . Genres::MAX_LENGTH . '" required>'
+            . '<button class="button button-primary btn btn-primary" name="go_action" value="genre_add">Add genre</button></form>'
+            . '<p>Choose Edit to rename a genre or pick the games in it. Visitors only see genres that have a game on offer.</p>'
+            . '<table class="go-table"><thead><tr><th scope="col">Genre</th><th scope="col">Games</th><th scope="col">Actions</th></tr></thead>'
+            . "<tbody>$rows</tbody></table>";
+    }
+
+    private function genrePage(?string $name): string
+    {
+        if ($name === null) {
+            return '<p>That genre no longer exists.</p>';
+        }
+        $boxes = '';
+        foreach ($this->engine->games->all() as $id => $game) {
+            $boxes .= "<label><input type=\"checkbox\" name=\"go_games[]\" value=\"$id\"" . (in_array($name, $game['genres'], true) ? ' checked' : '')
+                . '> ' . Format::html($game['title']) . '</label>';
+        }
+
+        return '<h2>Edit ' . Format::html($name) . '</h2><form method="post" action="' . $this->url() . '">' . $this->host->tokenField()
+            . '<input type="hidden" name="go_genre" value="' . Format::html($name) . '">'
+            . self::field('Name', 'go_name', $name, 'required maxlength="' . Genres::MAX_LENGTH . '"', 'Updates from the stores use your name too. Entering the name of another genre merges the two.')
+            . ($boxes === '' ? '' : "<fieldset class=\"go-genres\"><legend>Games in this genre</legend>$boxes"
+                . '<small>Update genres leaves a game alone once you change its genres here, unless you leave it with none.</small></fieldset>')
+            . '<p><button class="button button-primary btn btn-primary" name="go_action" value="genre_save">Save genre</button> '
+            . '<a href="' . $this->url(['go_view' => 'genres']) . '">Cancel</a></p></form>';
+    }
+
+    private function genreDeletePage(?string $name): string
+    {
+        if ($name === null) {
+            return '<p>That genre no longer exists.</p>';
+        }
+
+        return '<h2>Delete ' . Format::html($name) . '?</h2>'
+            . '<p>This takes it off every game. The games stay in your list, and updates from the stores will not bring the genre back.</p>'
+            . '<form method="post" action="' . $this->url() . '">' . $this->host->tokenField()
+            . '<input type="hidden" name="go_genre" value="' . Format::html($name) . '">'
+            . '<button class="button btn btn-danger go-danger" name="go_action" value="genre_delete">Delete genre</button> '
+            . '<a href="' . $this->url(['go_view' => 'genres']) . '">Cancel</a></form>';
     }
 
     private function suggestionsPage(): string
@@ -543,21 +639,20 @@ final class AdminApp
             );
         }
 
-        return $html . $this->genreFields($game['genres'], 'Visitors can choose a genre to see only the games in it.')
+        return $html . $this->genreFields($game['genres'], 'Once you change these, Update genres leaves this game alone. Untick them all to use the stores\' genres again.')
             . '<p><button class="button button-primary btn btn-primary" name="go_action" value="save">Save game</button> '
             . '<a href="' . $this->url() . '">Cancel</a></p></form>';
     }
 
     /**
-     * Tick boxes for the usual genres and any already in use, and a box to type others in.
+     * Tick boxes for the genres in the list, and a box to type others in.
      *
      * @param list<string> $chosen
      */
     private function genreFields(array $chosen, string $help): string
     {
-        $all = Genres::inUse([['genres' => Genres::COMMON], ...$this->engine->games->all()]);
         $html = '<fieldset class="go-genres"><legend>Genres</legend>';
-        foreach ($all as $name) {
+        foreach ($this->engine->genres->names() as $name) {
             $html .= '<label><input type="checkbox" name="go_genres[]" value="' . Format::html($name) . '"'
                 . (in_array($name, $chosen, true) ? ' checked' : '') . '> ' . Format::html($name) . '</label>';
         }
