@@ -32,7 +32,7 @@ final class Suggestions
         private readonly Database $db,
         private readonly Settings $settings,
         private readonly GameRepository $games,
-        private readonly EmailAlerts $alerts,
+        private readonly Alerts $alerts,
     ) {
         $this->table = $db->prefix() . 'go_suggestions';
     }

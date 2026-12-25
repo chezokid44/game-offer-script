@@ -12,4 +12,12 @@ interface HttpClient
      * @throws StoreException when the request fails or returns another status
      */
     public function get(string $url): string;
+
+    /**
+     * Send JSON to a URL, without following redirects.
+     *
+     * @return array{int, string} the status, whatever it is, and the body
+     * @throws StoreException when there was no reply
+     */
+    public function postJson(string $url, string $json): array;
 }

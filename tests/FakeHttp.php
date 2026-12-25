@@ -25,6 +25,18 @@ final class FakeHttp implements HttpClient
     /** @var list<string> */
     public array $requests = [];
 
+    /** @var list<array{string, array<string, mixed>}> URL and message of each post */
+    public array $posts = [];
+    /** @var list<array{int, string}> replies to the next posts, before going back to success */
+    public array $replies = [];
+
+    public function postJson(string $url, string $json): array
+    {
+        $this->posts[] = [$url, json_decode($json, true, flags: JSON_THROW_ON_ERROR)];
+
+        return array_shift($this->replies) ?? [200, '{}'];
+    }
+
     public function get(string $url): string
     {
         $this->requests[] = $url;

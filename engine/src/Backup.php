@@ -9,7 +9,7 @@ use GameOffers\Engine\Store\Store;
 /**
  * Copies the data of one site to another through a file that every version of the script can read.
  *
- * The file leaves out what belongs to one site: logins, passwords, the cron key, how email is sent, and update checks.
+ * The file leaves out what belongs to one site: logins, passwords, the cron key, Discord webhooks, how email is sent, and update checks.
  */
 final class Backup
 {
@@ -19,6 +19,7 @@ final class Backup
     private const SETTINGS = [
         'country', 'interval_hours', 'min_discount', 'sort', 'layout', 'per_page', 'suggestions',
         'genres', 'genres_replaced', EmailAlerts::SUGGESTIONS, EmailAlerts::PRICES, 'email_to',
+        DiscordAlerts::SUGGESTIONS, DiscordAlerts::PRICES,
     ];
     /** Longest a restore may keep price checks waiting, in seconds. */
     private const LOCK = 300;

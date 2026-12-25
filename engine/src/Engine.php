@@ -18,6 +18,7 @@ final class Engine
     public readonly Offers $offers;
     public readonly AffiliateLinks $affiliates;
     public readonly EmailAlerts $alerts;
+    public readonly DiscordAlerts $discord;
     public readonly Suggestions $suggestions;
     public readonly Updates $updates;
     public readonly Backup $backup;
@@ -34,12 +35,14 @@ final class Engine
         $this->settings = new Settings($db);
         $this->games = new GameRepository($db);
         $this->stores = ['steam' => new SteamStore($http), 'gog' => new GogStore($http)];
-        $this->alerts = new EmailAlerts($this->settings, $mailer, $this->games, $this->stores);
-        $this->checker = new PriceChecker($this->games, $this->settings, $this->stores, $this->alerts, $pauseMs);
+        $this->alerts = new EmailAlerts($this->settings, $mailer, $this->stores);
+        $this->discord = new DiscordAlerts($this->settings, $http, $this->stores);
+        $alerts = new Alerts($this->games, $this->alerts, $this->discord);
+        $this->checker = new PriceChecker($this->games, $this->settings, $this->stores, $alerts, $pauseMs);
         $this->genres = new Genres($this->games, $this->settings, $this->stores, min($pauseMs, 250));
         $this->offers = new Offers($this->games, $this->settings);
         $this->affiliates = new AffiliateLinks($this->settings);
-        $this->suggestions = new Suggestions($db, $this->settings, $this->games, $this->alerts);
+        $this->suggestions = new Suggestions($db, $this->settings, $this->games, $alerts);
         $this->updates = new Updates($this->settings, $http, $version);
         $this->backup = new Backup($db, $this->settings, $this->games, $this->suggestions, $this->stores);
     }

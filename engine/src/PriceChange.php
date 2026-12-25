@@ -15,4 +15,21 @@ final readonly class PriceChange
         public PriceQuote $now,
     ) {
     }
+
+    /** Such as "down to £5.00, was £8.00 (50% off the full price of £10.00)". */
+    public function summary(): string
+    {
+        $now = $this->now;
+        $text = sprintf(
+            '%s to %s, was %s',
+            $now->sale < $this->before ? 'down' : 'up',
+            Format::price($now->sale, $now->currency),
+            Format::price($this->before, $now->currency),
+        );
+        if ($now->sale < $now->base) {
+            $text .= sprintf(' (%d%% off the full price of %s)', $now->discount, Format::price($now->base, $now->currency));
+        }
+
+        return $text;
+    }
 }

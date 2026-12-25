@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace GameOffers\Engine\Admin;
 
+use GameOffers\Engine\DiscordAlerts;
 use GameOffers\Engine\EmailAlerts;
 use GameOffers\Engine\Engine;
 use GameOffers\Engine\Format;
@@ -73,6 +74,11 @@ final class AdminApp
                     $back = ['go_view' => 'email'];
 
                     return $this->saveEmail($post, self::text($post, 'go_action') === 'email_test');
+                case 'discord':
+                case 'discord_test':
+                    $back = ['go_view' => 'discord'];
+
+                    return $this->saveDiscord($post, self::text($post, 'go_action') === 'discord_test');
                 case 'check_updates':
                     $back = ['go_view' => 'settings'];
                     $this->engine->updates->refresh();
@@ -150,6 +156,7 @@ final class AdminApp
             'edit' => $this->editPage($id),
             'delete' => $this->deletePage($id),
             'email' => $this->emailPage(),
+            'discord' => $this->discordPage(),
             'settings' => $this->settingsPage(),
             'backup' => $this->backupPage(),
             default => $this->gamesPage(),
@@ -161,6 +168,7 @@ final class AdminApp
             'genres' => 'Genres',
             'suggestions' => 'Suggestions' . ($waiting === 0 ? '' : " ($waiting)"),
             'email' => 'Email settings',
+            'discord' => 'Discord settings',
             'settings' => 'Settings',
             'backup' => 'Backup',
         ];
@@ -179,7 +187,7 @@ final class AdminApp
             );
         }
 
-        return "<div class=\"go-admin\"><nav class=\"go-tabs\" aria-label=\"Game offers\">$tabs</nav>{$this->updateNotice()}{$this->emailWarning()}$body</div>";
+        return "<div class=\"go-admin\"><nav class=\"go-tabs\" aria-label=\"Game offers\">$tabs</nav>{$this->updateNotice()}{$this->emailWarning()}{$this->discordWarning()}$body</div>";
     }
 
     /** @param array<string, mixed> $post */
@@ -365,6 +373,34 @@ final class AdminApp
     }
 
     /** @param array<string, mixed> $post */
+    private function saveDiscord(array $post, bool $test): AdminResponse
+    {
+        $webhooks = [];
+        foreach ([DiscordAlerts::WEBHOOK, DiscordAlerts::PRICES_WEBHOOK] as $name) {
+            $address = self::text($post, "go_$name");
+            if ($address !== '' || self::text($post, "go_remove_$name") === '1') {
+                $webhooks[$name] = $address;
+            }
+        }
+        $discord = $this->engine->discord;
+        $discord->save(
+            self::text($post, 'go_discord_suggestions') === '1',
+            self::text($post, 'go_discord_prices') === '1',
+            $webhooks,
+            $this->host->fullUrl(),
+            $test,
+        );
+        $message = 'Discord settings saved.';
+        if ($test) {
+            $message .= $discord->test() === 1
+                ? ' A test message was sent. Look for it in the webhook\'s channel.'
+                : ' A test message was sent to each webhook. Look for them in both channels.';
+        }
+
+        return new AdminResponse($message, true, ['go_view' => 'discord']);
+    }
+
+    /** @param array<string, mixed> $post */
     private function restore(array $post, mixed $upload): AdminResponse
     {
         $error = is_array($upload) ? $upload['error'] : UPLOAD_ERR_NO_FILE;
@@ -391,7 +427,8 @@ final class AdminApp
             'Backup from ' . Format::time($restored['created_at'], $this->host->timezone()) . ' restored, with '
             . $restored['games'] . ($restored['games'] === 1 ? ' game.' : ' games.')
             . ($restored['games'] === 0 ? '' : ' Choose Check all prices now to bring the prices up to date.')
-            . ($suggestions || $prices ? ' Email alerts are on, so send a test from Email settings to see that they work from this site.' : ''),
+            . ($suggestions || $prices ? ' Email alerts are on, so send a test from Email settings to see that they work from this site.' : '')
+            . ($this->engine->discord->needsWebhook() ? ' Discord alerts are on, but webhooks are not in backups, so add yours in Discord settings.' : ''),
         );
     }
 
@@ -765,7 +802,7 @@ final class AdminApp
 
         return '<h2>Download a backup</h2>'
             . '<p>One file with your games, price history, genres, waiting suggestions and settings. It can be restored on the standalone, WordPress and Joomla versions.</p>'
-            . '<p>Logins, passwords and the mail server are not in the file. Your affiliate link and the address for email alerts are, so keep it private.</p>'
+            . '<p>Logins, passwords, Discord webhooks and the mail server are not in the file. Your affiliate link and the address for email alerts are, so keep it private.</p>'
             . '<form method="post" action="' . $this->url() . '">' . $this->host->tokenField()
             . '<p><button class="button button-primary btn btn-primary" name="go_action" value="backup">Download backup</button></p></form>'
             . '<h2>Restore a backup</h2>'
@@ -809,6 +846,45 @@ final class AdminApp
 
         return '<p class="go-warning">The last email could not be sent: ' . Format::html($alerts->lastError())
             . ' <a href="' . $this->url(['go_view' => 'email']) . '">Email settings</a></p>';
+    }
+
+    private function discordPage(): string
+    {
+        $discord = $this->engine->discord;
+        $checkbox = static fn (string $kind, string $label, string $help): string => "<p><label><input type=\"checkbox\" name=\"go_$kind\" value=\"1\""
+            . ($discord->isOn($kind) ? ' checked' : '') . "> $label</label><small>$help</small></p>";
+        // The saved address is not shown, because anyone who has it can post to the channel.
+        $webhook = static fn (string $name, string $label, string $help): string => self::field(
+            $label,
+            "go_$name",
+            '',
+            'maxlength="500" autocomplete="off" placeholder="https://discord.com/api/webhooks/..."',
+            $discord->hasWebhook($name) ? 'A webhook is saved. Leave this empty to keep it, or paste another to replace it.' : $help,
+        ) . ($discord->hasWebhook($name) ? "<p><label><input type=\"checkbox\" name=\"go_remove_$name\" value=\"1\"> Remove the saved webhook</label></p>" : '');
+
+        return '<h2>Discord settings</h2>'
+            . '<p>Get alerts in a Discord channel, with or without emails. To make a webhook, open your server in Discord and go to '
+            . '<strong>Server Settings, Integrations, Webhooks</strong>. Create one, choose its channel, then choose <strong>Copy Webhook URL</strong>.</p>'
+            . '<form method="post" action="' . $this->url() . '">' . $this->host->tokenField()
+            . $checkbox(DiscordAlerts::SUGGESTIONS, 'Post to Discord when a visitor suggests a game', 'One message for each new suggestion.')
+            . $checkbox(DiscordAlerts::PRICES, 'Post to Discord when prices change', 'After each check that finds a price that went up or down. A long list is split over a few messages.')
+            . $webhook(DiscordAlerts::WEBHOOK, 'Webhook', 'Keep this address private. Anyone who has it can post to your channel.')
+            . $webhook(DiscordAlerts::PRICES_WEBHOOK, 'Separate webhook for price changes (optional)', 'Leave empty to post price changes with the webhook above.')
+            . '<p><button class="button button-primary btn btn-primary" name="go_action" value="discord">Save Discord settings</button> '
+            . '<button class="button btn btn-secondary" name="go_action" value="discord_test">Save and send a test</button></p></form>';
+    }
+
+    private function discordWarning(): string
+    {
+        $discord = $this->engine->discord;
+        $problem = match (true) {
+            !$discord->isOn(DiscordAlerts::SUGGESTIONS) && !$discord->isOn(DiscordAlerts::PRICES) => '',
+            $discord->needsWebhook() => 'Discord alerts are on, but there is no webhook to send them to.',
+            default => $discord->lastError(),
+        };
+
+        return $problem === '' ? '' : '<p class="go-warning">' . Format::html($problem)
+            . ' <a href="' . $this->url(['go_view' => 'discord']) . '">Discord settings</a></p>';
     }
 
     private function updateNotice(): string
