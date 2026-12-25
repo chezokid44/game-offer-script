@@ -131,6 +131,25 @@ pages say why. That email is not sent again.
 
 If your site moves to another address, save **Email settings** again so that the links in the emails are right.
 
+## Discord alerts
+
+The same alerts can go to a Discord channel, with emails or instead of them. All three
+versions have this under **Discord settings**.
+
+1. In Discord, open **Server Settings, Integrations, Webhooks**. You need permission to manage webhooks on that server.
+2. Create a webhook, choose its channel, and choose **Copy Webhook URL**.
+3. In **Discord settings**, paste it, tick the alerts you want and choose **Save and send a test**.
+
+To use Discord only, untick both boxes in **Email settings**. To send price changes to another
+channel, make a second webhook there and paste it under **Separate webhook for price changes**.
+
+A check that finds many changes posts up to 5 messages, then says how many games it left out.
+If a message cannot be sent, the admin pages say why. That message is not sent again.
+
+Anyone who has the webhook's address can post to your channel, so the script does not show it
+again after you save it. If it gets out, delete the webhook in Discord and make a new one.
+If your site moves to another address, save **Discord settings** again so that the links are right.
+
 ## Backup and moving to another site
 
 The **Backup** tab downloads one file with your games, price history, genres, waiting
@@ -152,6 +171,7 @@ did not go through, and the message at the top says why.
 Some things belong to one site and are not in the file:
 
 - the standalone version's login, cron job address, automatic update choice, **Send emails from** address and mail server, with its password
+- Discord webhooks. The choice of alerts is in the file, so paste your webhook in **Discord settings** on the new site
 - on WordPress and Joomla, the blocks, shortcodes and modules that show the offers
 
 The file does hold your affiliate link and the address that email alerts go to, so keep it

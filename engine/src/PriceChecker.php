@@ -15,7 +15,7 @@ final class PriceChecker
         private readonly GameRepository $games,
         private readonly Settings $settings,
         private readonly array $stores,
-        private readonly EmailAlerts $alerts,
+        private readonly Alerts $alerts,
         private readonly int $pauseMs = 1000,
     ) {
     }

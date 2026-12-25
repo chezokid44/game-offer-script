@@ -86,6 +86,21 @@ final class Settings
         return (int) $this->get('per_page');
     }
 
+    /** Save the full address of the admin section. Scheduled checks do not know it, and a visitor's request could name the wrong site. */
+    public function setAdminUrl(string $url): void
+    {
+        // Named when only emails used it.
+        $this->set('email_admin_url', $url);
+    }
+
+    /** Full address of an admin page, for links in alerts. */
+    public function adminLink(string $view = ''): string
+    {
+        $url = $this->get('email_admin_url');
+
+        return $view === '' ? $url : $url . (str_contains($url, '?') ? '&' : '?') . "go_view=$view";
+    }
+
     /** Take the check lock for $seconds. Returns a token for unlock(), or null when it is held. */
     public function lock(int $seconds): ?string
     {

@@ -674,11 +674,114 @@ final class EngineTest extends TestCase
         self::assertStringContainsString('[mail fields]', $admin->page(['go_view' => 'email']));
     }
 
+    public function testDiscordAlertsWorkWithOrWithoutEmails(): void
+    {
+        $this->http->steam = ['1' => [1000, 1000]];
+        $id = $this->add(['steam' => '1'], 'Game_One [x](https://evil.example)');
+        $price = function (int $sale) use ($id): void {
+            $this->http->steam['1'][1] = $sale;
+            $this->engine->checker->checkGame($id);
+        };
+        $suggest = fn (string $text): ?string => $this->engine->suggestions->submit(['go_suggest' => $text], '1.1.1.1');
+        $price(1000);
+        $price(900);
+        $suggest('One');
+        self::assertSame([], $this->http->posts);
+
+        $admin = $this->admin();
+        $token = str_repeat('aB-_', 17);
+        $save = ['go_action' => 'discord', 'go_discord_suggestions' => '1', 'go_discord_prices' => '1'];
+        self::assertFalse($admin->submit($save)->ok, 'a webhook is needed');
+        self::assertFalse($this->engine->discord->isOn('discord_prices'));
+        self::assertTrue($admin->submit($save + ['go_discord_webhook' => "https://discordapp.com/api/webhooks/123456/$token"])->ok);
+        $suggest('**Two** @everyone');
+        $suggest('https://store.steampowered.com/app/20920/The_Witcher_2/');
+        $price(500);
+        self::assertSame([], $this->mailer->sent);
+        self::assertSame(array_fill(0, 3, "https://discord.com/api/webhooks/123456/$token?wait=true"), array_column($this->http->posts, 0));
+        $texts = array_map(static fn (array $post): string => $post[1]['embeds'][0]['description'], $this->http->posts);
+        self::assertStringStartsWith("\\*\\*Two\\*\\* @everyone\n", $texts[0]);
+        self::assertStringContainsString('(https://site.example/admin?page=x&go_view=suggestions)', $texts[0]);
+        self::assertStringStartsWith("https://store.steampowered.com/app/20920/The_Witcher_2/\n", $texts[1]);
+        self::assertStringStartsWith("**Game\\_One \\[x\\]\\(https://evil.example\\)**\n[Steam](https://example.com/1): down to £5.00, was £9.00 (50% off", $texts[2]);
+        self::assertSame(['parse' => []], $this->http->posts[0][1]['allowed_mentions']);
+
+        // The saved address is never shown, and stays when the box is left empty.
+        self::assertStringNotContainsString($token, $admin->page(['go_view' => 'discord']));
+        $other = 'https://discord.com/api/webhooks/777777/' . strrev($token) . '?thread_id=55';
+        self::assertTrue($admin->submit(['go_action' => 'discord_test', 'go_discord_webhook_prices' => $other] + $save)->ok);
+        self::assertTrue($admin->submit(['go_action' => 'email', 'go_email_prices' => '1'])->ok);
+        $this->http->posts = [];
+        $price(400);
+        self::assertSame(["$other&wait=true"], array_column($this->http->posts, 0));
+        self::assertCount(1, $this->mailer->sent, 'both can be on');
+
+        self::assertFalse($admin->submit($save + ['go_remove_discord_webhook' => '1'])->ok, 'suggestions still need it');
+        self::assertTrue($admin->submit(['go_action' => 'discord', 'go_remove_discord_webhook' => '1', 'go_remove_discord_webhook_prices' => '1'])->ok);
+        self::assertFalse($this->engine->discord->hasWebhook('discord_webhook'));
+        $price(300);
+        self::assertCount(1, $this->http->posts);
+    }
+
+    public function testOnlyDiscordWebhooksAreAccepted(): void
+    {
+        $code = str_repeat('a', 68);
+        foreach ([
+            "http://discord.com/api/webhooks/123456/$code", "https://discord.com.evil.example/api/webhooks/123456/$code",
+            "https://evil.example/https://discord.com/api/webhooks/123456/$code", "https://x@discord.com/api/webhooks/123456/$code",
+            "https://discord.com/api/webhooks/123456/$code/../../x", 'https://discord.com/channels/1/2', 'https://discord.com/api/webhooks/123456/',
+        ] as $address) {
+            self::assertFalse($this->admin()->submit(['go_action' => 'discord_test', 'go_discord_webhook' => $address])->ok, $address);
+        }
+        self::assertSame([], $this->http->posts);
+        self::assertFalse($this->engine->discord->hasWebhook('discord_webhook'));
+    }
+
+    public function testDiscordProblemsAreShownToTheAdminAndStopNothing(): void
+    {
+        $admin = $this->admin();
+        $save = ['go_action' => 'discord', 'go_discord_suggestions' => '1', 'go_discord_webhook' => 'https://discord.com/api/webhooks/123456/' . str_repeat('a', 68)];
+        $admin->submit($save);
+        $this->http->replies = [[404, '{}']];
+        self::assertSame('thanks', $this->engine->suggestions->submit(['go_suggest' => 'One'], '1.1.1.1'));
+        self::assertSame(1, $this->engine->suggestions->count());
+        self::assertStringContainsString('does not know that webhook', $admin->page([]));
+        self::assertStringNotContainsString('123456', $admin->page([]));
+
+        $this->http->replies = [[429, '{"retry_after": 60}']];
+        self::assertStringContainsString('slow down', $admin->submit(['go_action' => 'discord_test'] + $save)->message);
+        $this->http->posts = [];
+        $this->http->replies = [[429, '{"retry_after": 0.01}']];
+        self::assertTrue($admin->submit(['go_action' => 'discord_test'] + $save)->ok, 'a short wait is tried again');
+        self::assertCount(2, $this->http->posts);
+        self::assertStringNotContainsString('could not be sent', $admin->page([]));
+    }
+
+    public function testLongPriceListsAreSplitToFitDiscord(): void
+    {
+        for ($i = 1; $i <= 200; $i++) {
+            $this->http->steam[(string) $i] = [1000, 1000];
+            $this->add(['steam' => (string) $i], "Game $i " . str_repeat('é_', 60));
+        }
+        $this->engine->checker->checkAll(10);
+        $this->engine->discord->save(false, true, ['discord_webhook' => 'https://discord.com/api/webhooks/123456/' . str_repeat('a', 68)], 'https://site.example/');
+        $this->http->steam = array_map(static fn (): array => [1000, 500], $this->http->steam);
+        $this->engine->checker->checkAll(10);
+        self::assertCount(5, $this->http->posts);
+        $all = '';
+        foreach ($this->http->posts as [, $message]) {
+            self::assertLessThan(4096, mb_strlen($message['embeds'][0]['description']));
+            self::assertSame('Price changes: 200 games', $message['embeds'][0]['title']);
+            $all .= $message['embeds'][0]['description'];
+        }
+        self::assertStringContainsString('And ' . (200 - substr_count($all, '[Steam]')) . ' more.', $all);
+    }
+
     public function testBackupMovesEverythingToAnotherSite(): void
     {
         $this->fillSite();
         $file = $this->engine->backup->create();
-        foreach (['secret', '1.1.1.1', 'mail.example', 'old-site.example'] as $private) {
+        foreach (['secret', '1.1.1.1', 'mail.example', 'old-site.example', '123456'] as $private) {
             self::assertStringNotContainsString($private, $file);
         }
         $games = $this->engine->games->all();
@@ -699,6 +802,9 @@ final class EngineTest extends TestCase
         self::assertTrue($response->ok, $response->message);
         self::assertStringContainsString('with 2 games.', $response->message);
         self::assertStringContainsString('Email settings', $response->message);
+        self::assertStringContainsString('add yours in Discord settings', $response->message);
+        self::assertTrue($this->engine->discord->isOn('discord_prices'));
+        self::assertStringContainsString('there is no webhook', $this->admin()->page([]));
         $comparable = static fn (array $games): array => array_map(static function (array $game): array {
             foreach ($game['listings'] as &$listing) {
                 unset($listing['id'], $listing['game_id']);
@@ -793,6 +899,7 @@ final class EngineTest extends TestCase
             $settings->set($name, $value);
         }
         $this->engine->alerts->save(true, true, 'me@example.com', 'https://old-site.example/');
+        $this->engine->discord->save(false, true, ['discord_webhook' => 'https://discord.com/api/webhooks/123456/' . str_repeat('a', 68)], 'https://old-site.example/');
         $this->engine->affiliates->save($this->engine->stores['gog'], true, 'https://af.gog.com/?as=123');
         $both = $this->engine->games->add('Both', [
             new Product('steam', '1', 'Steam™ 1', 'https://store.steampowered.com/app/1/', 'https://img.example/1.jpg?a=1&b=%20'),

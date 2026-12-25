@@ -23,4 +23,20 @@ final class WpHttpClient implements HttpClient
 
         return wp_remote_retrieve_body($response);
     }
+
+    public function postJson(string $url, string $json): array
+    {
+        $response = wp_remote_post($url, [
+            'timeout' => 10,
+            'redirection' => 0,
+            'user-agent' => 'GameOffersScript/1.0',
+            'headers' => ['Content-Type' => 'application/json'],
+            'body' => $json,
+        ]);
+        if (is_wp_error($response)) {
+            throw new StoreException('Could not connect: ' . $response->get_error_message());
+        }
+
+        return [(int) wp_remote_retrieve_response_code($response), wp_remote_retrieve_body($response)];
+    }
 }
