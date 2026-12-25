@@ -7,9 +7,9 @@ namespace GameOffers\Module\Gameoffers\Site\Dispatcher;
 defined('_JEXEC') or die;
 
 use GameOffers\Component\Gameoffers\Administrator\Engine\EngineFactory;
+use GameOffers\Component\Gameoffers\Administrator\Engine\SuggestionForm;
 use GameOffers\Engine\OffersView;
 use Joomla\CMS\Dispatcher\AbstractModuleDispatcher;
-use Joomla\CMS\Uri\Uri;
 
 class Dispatcher extends AbstractModuleDispatcher
 {
@@ -19,14 +19,9 @@ class Dispatcher extends AbstractModuleDispatcher
     {
         $data = parent::getLayoutData();
         $params = $data['params'];
+        SuggestionForm::receive($this->app);
         // Get the engine first: it is what makes OffersView loadable.
         $engine = EngineFactory::get();
-        $outcome = $engine->suggestions->submit($_POST, (string) ($_SERVER['REMOTE_ADDR'] ?? ''));
-        if ($outcome !== null) {
-            $page = clone Uri::getInstance();
-            $page->setVar('go_suggested', $outcome);
-            $this->app->redirect((string) $page, 303);
-        }
         $view = new OffersView($engine, EngineFactory::timezone());
         EngineFactory::addStyle('offers');
         $data['offers'] = $view->render([
