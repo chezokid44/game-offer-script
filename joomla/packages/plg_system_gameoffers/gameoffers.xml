@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<extension type="plugin" group="system" method="upgrade">
+	<name>plg_system_gameoffers</name>
+	<version>@VERSION@</version>
+	<license>GPL-2.0-or-later</license>
+	<description>PLG_SYSTEM_GAMEOFFERS_XML_DESCRIPTION</description>
+	<namespace path="src">GameOffers\Plugin\System\Gameoffers</namespace>
+	<files>
+		<folder plugin="gameoffers">services</folder>
+		<folder>src</folder>
+	</files>
+	<languages>
+		<language tag="en-GB">language/en-GB/plg_system_gameoffers.ini</language>
+		<language tag="en-GB">language/en-GB/plg_system_gameoffers.sys.ini</language>
+	</languages>
+</extension>

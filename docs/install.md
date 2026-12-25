@@ -58,9 +58,12 @@ Deleting the plugin deletes its games and prices.
 Needs Joomla 5 or 6 with MySQL or MariaDB.
 Joomla 5 itself runs on older PHP, so check that yours is on 8.3 under **System, System Information**.
 
-1. Go to **System, Install, Extensions** and upload the zip. It installs the component, the module and the scheduled price check together.
+1. Go to **System, Install, Extensions** and upload the zip. It installs the component, the module and two plugins together: the scheduled price check, and one that keeps the module working when Joomla's caching is on.
 2. Open **Components, Game Offers** and add your games.
 3. Go to **Content, Site Modules**, open **Game Offers**, choose a position and pages, and publish it.
+
+With Joomla's caching on, a new offer can take until the cache expires to appear on the page. The filters
+and the suggestion form still work, as long as the **System - Game Offers** plugin is on.
 
 Joomla only runs scheduled tasks when someone visits. For a quiet site, **Settings**
 shows a cron job to add.

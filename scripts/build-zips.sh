@@ -64,7 +64,7 @@ for name in standalone wordpress; do
 done
 
 # Joomla needs its package manifest at the top of the zip, with each extension
-# (component, module, task plugin) as its own zip under packages/.
+# (component, module, plugins) as its own zip under packages/.
 if has_files "$root/joomla"; then
   if ! compgen -G "$root/joomla/pkg_*.xml" >/dev/null; then
     echo "joomla/ has files but no pkg_*.xml package manifest" >&2

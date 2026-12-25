@@ -14,6 +14,9 @@ class pkg_gameoffersInstallerScript extends InstallerScript
     protected $minimumPhp = '8.3';
     protected $minimumJoomla = '5.0';
 
+    /** @var list<string> groups of our plugins that this install or update adds */
+    private array $newPlugins = [];
+
     public function preflight($type, $parent)
     {
         if ($type !== 'uninstall' && Factory::getContainer()->get(DatabaseInterface::class)->getServerType() !== 'mysql') {
@@ -22,20 +25,22 @@ class pkg_gameoffersInstallerScript extends InstallerScript
             return false;
         }
 
-        return parent::preflight($type, $parent);
-    }
+        if ($type !== 'uninstall') {
+            // Joomla adds plugins turned off. Turn on the new ones only, so an update keeps the admin's choice.
+            $this->newPlugins = array_values(array_diff(['task', 'system'], $this->installedPlugins()));
+        }
 
-    public function install(InstallerAdapter $parent): void
-    {
-        $db = Factory::getContainer()->get(DatabaseInterface::class);
-        $db->setQuery(
-            'UPDATE #__extensions SET enabled = 1 WHERE type = ' . $db->quote('plugin')
-            . ' AND folder = ' . $db->quote('task') . ' AND element = ' . $db->quote('gameoffers')
-        )->execute();
+        return parent::preflight($type, $parent);
     }
 
     public function postflight(string $type, InstallerAdapter $parent): void
     {
+        if ($type === 'uninstall') {
+            return;
+        }
+        foreach ($this->newPlugins as $group) {
+            $this->enablePlugin($group);
+        }
         if ($type !== 'install' && $type !== 'discover_install') {
             return;
         }
@@ -67,5 +72,24 @@ class pkg_gameoffersInstallerScript extends InstallerScript
                 'warning'
             );
         }
+    }
+
+    /** @return list<string> groups */
+    private function installedPlugins(): array
+    {
+        $db = Factory::getContainer()->get(DatabaseInterface::class);
+
+        return $db->setQuery(
+            'SELECT folder FROM #__extensions WHERE type = ' . $db->quote('plugin') . ' AND element = ' . $db->quote('gameoffers')
+        )->loadColumn();
+    }
+
+    private function enablePlugin(string $group): void
+    {
+        $db = Factory::getContainer()->get(DatabaseInterface::class);
+        $db->setQuery(
+            'UPDATE #__extensions SET enabled = 1 WHERE type = ' . $db->quote('plugin')
+            . ' AND folder = ' . $db->quote($group) . ' AND element = ' . $db->quote('gameoffers')
+        )->execute();
     }
 }

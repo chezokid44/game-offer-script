@@ -11,6 +11,7 @@
 		<file type="component" id="com_gameoffers">com_gameoffers.zip</file>
 		<file type="module" id="mod_gameoffers" client="site">mod_gameoffers.zip</file>
 		<file type="plugin" id="gameoffers" group="task">plg_task_gameoffers.zip</file>
+		<file type="plugin" id="gameoffers" group="system">plg_system_gameoffers.zip</file>
 	</files>
 	<updateservers>
 		<server type="extension" priority="1" name="Game Offers">https://github.com/chezokid44/game-offer-script/releases/latest/download/joomla-update.xml</server>
