@@ -88,6 +88,13 @@ With cards, **Cards on each page** in **Settings** sets how many to show before 
 page links. It starts at 12, and 0 puts every card on one page. A block, shortcode or module
 can have its own number. A list always shows everything on one page.
 
+## Menu button on phones
+
+On a site with a single page, the page with the offers hides the template's menu button (the three lines)
+on phones and tablets, because its menu leads nowhere else. It shows again as soon as the menu has a link
+to another page. This works with Joomla's own template and others built on Bootstrap, Helix Ultimate, and
+WordPress block themes. Themes that build their menu another way keep their button.
+
 ## Genres
 
 Visitors can choose a genre above the offers to see only the games in it. Only genres with a
