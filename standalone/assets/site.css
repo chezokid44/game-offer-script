@@ -20,3 +20,5 @@ a { color: #0b57a4; }
 .site-problem { border-color: #a3161d; background: #fcebec; }
 pre { overflow-x: auto; padding: .75rem; border-radius: 4px; background: #f3f4f5; }
 :focus-visible { outline: 2px solid #0b57a4; outline-offset: 2px; }
+/* This page has no return to top button to leave room for. */
+.go-suggest { bottom: 1rem; }
