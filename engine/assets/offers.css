@@ -72,5 +72,10 @@
 .go-suggest button:hover { background: #08457f; }
 .go-suggest .go-suggest-message { margin: 0 0 .9rem; padding: .6rem .8rem; border-left: 4px solid #0b57a4; background: #e8f1fb; color: #10253c; }
 /* Joomla's own template can have a button in the same corner. */
-body:has(.back-to-top-link) .go-suggest { bottom: 4.5rem; }
+:where(body:has(.back-to-top-link)) .go-suggest { bottom: 4.5rem; }
+/* So can other templates, under names we cannot know, so phones and tablets always leave room for one. */
+@media (max-width: 1024px), (pointer: coarse) {
+  .go-suggest { bottom: 6.75rem; }
+  .go-suggest form { max-height: calc(100vh - 11.5rem); max-height: calc(100dvh - 11.5rem); overflow-y: auto; }
+}
 @media print { .go-suggest { display: none; } }
