@@ -91,7 +91,8 @@ can have its own number. A list always shows everything on one page.
 ## Genres
 
 Visitors can choose a genre above the offers to see only the games in it. Only genres with a
-game on offer are listed.
+game on offer are listed. On phones and tablets the store, genre and sort choices are lists that open
+when tapped; on computers every choice is shown.
 
 A new game gets its genres from Steam, or from GOG if Steam has none. To change them, choose
 **Edit** next to the game, tick the ones you want and type any others under **Other genres**.

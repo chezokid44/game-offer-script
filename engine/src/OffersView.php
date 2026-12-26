@@ -162,12 +162,18 @@ final class OffersView
     }
 
     /**
+     * One filter: a list that drops down on phones and tablets, and that offers.css lays out in full on larger
+     * screens. Links rather than a select, because a select needs JavaScript or another button to take effect.
+     *
      * @param array<array-key, string> $choices
      * @param array<string, mixed> $query
      */
     private function choices(string $label, string $name, array $choices, string $current, array $query): string
     {
-        $html = '<div class="go-choices"><span>' . $label . '</span>';
+        // The shared name closes one list when another is opened.
+        $html = '<details class="go-choices" name="go-filters"><summary><span class="go-label">' . $label . '</span> '
+            . '<span class="go-chosen">' . Format::html($choices[$current] ?? '') . '</span></summary>'
+            . '<div class="go-options"><span>' . $label . '</span>';
         foreach ($choices as $value => $text) {
             $href = '?' . http_build_query([$name => $value] + $query);
             $html .= sprintf(
@@ -178,7 +184,7 @@ final class OffersView
             );
         }
 
-        return $html . '</div>';
+        return $html . '</div></details>';
     }
 
     /**

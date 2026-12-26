@@ -1,11 +1,40 @@
 .go-offers { --go-line: color-mix(in srgb, currentColor 18%, transparent); --go-soft: color-mix(in srgb, currentColor 6%, transparent); container-type: inline-size; }
 .go-offers ul { list-style: none; margin: 0; padding: 0; }
-.go-filters { display: flex; flex-wrap: wrap; gap: .75rem 2rem; margin: 0 0 1.25rem; font-size: .9rem; }
-.go-choices { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
-.go-choices span { margin-right: .25rem; }
-.go-choices a, .go-pages a { padding: .3rem .7rem; border: 1px solid var(--go-line); border-radius: 4px; color: inherit; text-decoration: none; }
-.go-choices a:hover, .go-pages a:hover { background: var(--go-soft); }
-.go-choices a[aria-current], .go-pages a[aria-current] { border-color: currentColor; font-weight: 600; }
+.go-filters { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0 0 1.25rem; font-size: .9rem; }
+.go-choices { position: relative; flex: 1 1 140px; min-width: 0; margin: 0; padding: 0; }
+.go-choices summary { position: relative; margin: 0; padding: .4rem 2rem .4rem .75rem; border: 1px solid var(--go-line); border-radius: 4px; line-height: 1.35; cursor: pointer; list-style: none; }
+.go-choices summary::-webkit-details-marker { display: none; }
+.go-choices summary::after { content: ""; position: absolute; right: .9rem; top: 50%; width: .45rem; height: .45rem; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-70%) rotate(45deg); }
+.go-choices[open] summary { border-color: currentColor; }
+.go-choices[open] summary::after { transform: translateY(-30%) rotate(225deg); }
+.go-label { display: block; font-size: .75rem; opacity: .75; }
+.go-chosen { display: block; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.go-options { position: absolute; z-index: 10; top: calc(100% + .25rem); left: 0; right: 0; box-sizing: border-box; max-height: 18rem; overflow-y: auto; padding: .25rem; border: 1px solid #c9ccd1; border-radius: 6px; background: #fff; color: #1d2327; box-shadow: 0 6px 24px rgb(0 0 0 / .25); }
+.go-options > span { display: none; }
+.go-options a { display: block; padding: .65rem .6rem; border-radius: 4px; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.go-options a:hover { background: #eef0f2; }
+.go-options a[aria-current] { background: #e8f1fb; font-weight: 600; }
+/* Room for an open list when few or no games are below it. */
+.go-offers:has(.go-choices[open]) { min-height: 26rem; }
+/* Computers show every choice. Browsers that cannot open the lists from here keep them as they are above. */
+@supports selector(::details-content) {
+  @media (min-width: 1025px) and (pointer: fine) {
+    .go-filters { gap: .75rem 2rem; }
+    .go-choices { flex: 0 1 auto; }
+    .go-choices summary { display: none; }
+    .go-choices::details-content { display: block; content-visibility: visible; }
+    .go-options { position: static; display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; max-height: none; overflow: visible; padding: 0; border: 0; background: none; color: inherit; box-shadow: none; }
+    .go-options > span { display: inline; margin-right: .25rem; }
+    .go-options a { padding: .3rem .7rem; border: 1px solid var(--go-line); }
+    .go-options a:hover, .go-options a[aria-current] { background: none; }
+    .go-options a:hover { background: var(--go-soft); }
+    .go-options a[aria-current] { border-color: currentColor; }
+    .go-offers:has(.go-choices[open]) { min-height: 0; }
+  }
+}
+.go-pages a { padding: .3rem .7rem; border: 1px solid var(--go-line); border-radius: 4px; color: inherit; text-decoration: none; }
+.go-pages a:hover { background: var(--go-soft); }
+.go-pages a[aria-current] { border-color: currentColor; font-weight: 600; }
 .go-offers .go-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 1.25rem; }
 .go-game { display: flex; flex-direction: column; margin: 0; border: 1px solid var(--go-line); border-radius: 6px; overflow: hidden; }
 .go-cover { aspect-ratio: 460 / 215; background: var(--go-soft); }

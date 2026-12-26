@@ -570,6 +570,8 @@ final class EngineTest extends TestCase
         self::assertStringNotContainsString('go_genre=Racing', $html, 'nothing in that genre is on offer');
         self::assertStringContainsString('?go_page=1&amp;go_genre=RPG&amp;x=1', $html);
         self::assertStringContainsString('?go_genre=Action&amp;x=1"', $html, 'another genre starts at its first page');
+        self::assertStringContainsString('<span class="go-chosen">RPG</span>', $html, 'the closed list names the choice');
+        self::assertStringContainsString('<span class="go-chosen">All genres</span>', $this->publicPage([]));
         self::assertStringContainsString('None of our tracked Racing games', $this->publicPage(['go_genre' => 'Racing']));
     }
 
