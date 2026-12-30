@@ -79,3 +79,13 @@
   .go-suggest form { max-height: calc(100vh - 11.5rem); max-height: calc(100dvh - 11.5rem); overflow-y: auto; }
 }
 @media print { .go-suggest { display: none; } }
+/* Phones and tablets: hide the template's menu button when its menu leads nowhere but this page, as on a site with a
+   single page. A menu with any other link, or a form, keeps its button. Templates name these parts differently, and one
+   that is not listed keeps its button too: Joomla's own and other Bootstrap templates, Helix, WordPress block themes,
+   and WordPress themes with the button inside the menu's nav. Helix before 2.2 marks this page only on the list item. */
+@media (max-width: 1024px), (pointer: coarse) {
+  .navbar-toggler:has(~ .navbar-collapse):not(:has(~ .navbar-collapse :is(a:not([aria-current="page"]), form, input))),
+  body:has(.offcanvas-menu):not(:has(.offcanvas-menu :is(a:not([aria-current="page"], .current > :not([aria-current="location"]), .close-offcanvas), form, input))) #offcanvas-toggler,
+  .wp-block-navigation__responsive-container-open:has(~ .wp-block-navigation__responsive-container):not(:has(~ .wp-block-navigation__responsive-container :is(a:not([aria-current="page"]), form, input))),
+  nav:has(ul):not(:has(:is(a:not([aria-current="page"], .skip-link, .screen-reader-text, .menu-scroll-down), form, input))) :is(.menu-toggle, #primary-mobile-menu) { display: none !important; }
+}
